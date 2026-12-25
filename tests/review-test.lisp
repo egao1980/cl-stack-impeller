@@ -59,6 +59,11 @@ and the compiled function."
            "read-framebuffer")
        (ok (signals (impeller:bind-framebuffer framebuffer) 'impeller:impeller-error)
            "bind-framebuffer")
+       (let ((condition (handler-case (impeller:bind-framebuffer framebuffer)
+                          (impeller:impeller-framebuffer-destroyed (condition) condition))))
+         (ok (eq framebuffer (impeller:impeller-framebuffer-destroyed-framebuffer condition))
+             "the condition holds the framebuffer")
+         (ok (search "destroyed" (princ-to-string condition))))
        (ok (not (gl "glIsFramebuffer" :unsigned-int name (:boolean :uint8)))
            "the GL framebuffer object did not come back")
        (ok (= +gl-no-error+ (gl-error)) "no GL call was made that fails")
@@ -144,7 +149,17 @@ and the compiled function."
            (cffi:pointer-address a))))
     (ok (equal '() warnings) "a type for one and ignore for the other")
     (ok (plusp (impeller:with-impeller-float-traps (funcall function)))
-        "a form sees the variables before it")))
+        "a form sees the variables before it"))
+  (flet ((warnings (declarations)
+           (values (compiler-warnings
+                    `(lambda ()
+                       (impeller:with-impeller-handles
+                           ((a :paint (ffi:impeller-paint-new))
+                            (b :paint (progn (ffi:impeller-paint-retain a) a)))
+                         ,@declarations
+                         1))))))
+    (ok (equal '() (warnings '((declare (ignore b))))) "a variable only a later form uses is used")
+    (ok (warnings '()) "one that nothing uses is a warning, as in let*")))
 
 (deftest the-caller-masks-the-forms-of-with-impeller-handles
   (flet ((run ()

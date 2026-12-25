@@ -10,7 +10,7 @@
       "glBindFramebuffer" "glBindTexture" "glBindRenderbuffer"
       "glTexImage2D" "glTexParameteri" "glRenderbufferStorage"
       "glFramebufferTexture2D" "glFramebufferRenderbuffer" "glCheckFramebufferStatus"
-      "glReadPixels"
+      "glReadPixels" "glGetError" "glGetIntegerv" "glPixelStorei" "glBindBuffer"
       "glDeleteFramebuffers" "glDeleteTextures" "glDeleteRenderbuffers")
     "The GL functions of a framebuffer, in the order of its FUNCTIONS vector."))
 
@@ -28,6 +28,18 @@
 (defconstant +gl-stencil-attachment+ #x8D20)
 (defconstant +gl-framebuffer+ #x8D40)
 (defconstant +gl-renderbuffer+ #x8D41)
+
+(defconstant +gl-no-error+ 0)
+
+(defconstant +gl-pixel-pack-buffer+ #x88EB)
+
+(defconstant +gl-pixel-pack-buffer-binding+ #x88ED)
+
+(defparameter *pack-parameters*
+  '((#x0D05 . 4) (#x0D02 . 0) (#x0D03 . 0) (#x0D04 . 0))
+  "The pixel-pack parameters of OpenGL ES 3.0 (GL_PACK_ALIGNMENT, GL_PACK_ROW_LENGTH,
+GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS), each with its default. With the defaults
+and no pack buffer, glReadPixels writes rows of whole RGBA pixels with no gaps.")
 
 (defstruct (framebuffer (:constructor %make-framebuffer (name width height texture renderbuffer functions))
                         (:copier nil)
@@ -125,38 +137,88 @@ an incomplete framebuffer (glCheckFramebufferStatus), whose objects are deleted.
             (error 'impeller-call-error :function "glCheckFramebufferStatus"))
           (%make-framebuffer name width height texture renderbuffer functions))))))
 
+(defun check-live (framebuffer)
+  "Signal IMPELLER-FRAMEBUFFER-DESTROYED when FRAMEBUFFER is destroyed. OpenGL ES
+would make a new, empty object of the old name when it is bound."
+  (unless (framebuffer-live-p framebuffer)
+    (error 'impeller-framebuffer-destroyed :framebuffer framebuffer)))
+
 (defun bind-framebuffer (framebuffer)
-  "Bind FRAMEBUFFER to GL_FRAMEBUFFER."
+  "Bind FRAMEBUFFER to GL_FRAMEBUFFER. A destroyed one is IMPELLER-FRAMEBUFFER-DESTROYED."
+  (check-live framebuffer)
   (with-impeller-float-traps
     (gl (framebuffer-functions framebuffer) "glBindFramebuffer"
         :unsigned-int +gl-framebuffer+ :unsigned-int (framebuffer-name framebuffer) :void))
   (values))
 
 (defun unbind-framebuffer (framebuffer)
-  "Bind framebuffer 0, the window's, to GL_FRAMEBUFFER."
+  "Bind framebuffer 0, the window's, to GL_FRAMEBUFFER. FRAMEBUFFER, which only lends
+its GL functions, may be destroyed."
   (with-impeller-float-traps
     (gl (framebuffer-functions framebuffer) "glBindFramebuffer"
         :unsigned-int +gl-framebuffer+ :unsigned-int 0 :void))
   (values))
 
+(defun clear-gl-errors (functions)
+  "Take the errors earlier GL calls left. Bounded: a lost context may never run out of
+them."
+  (loop repeat 16
+        until (= +gl-no-error+ (gl functions "glGetError" :unsigned-int))))
+
+(defun call-with-default-pack-state (functions function)
+  "Call FUNCTION with GL's default pixel-pack state and no pack buffer, and put back
+what was set."
+  (flet ((value (parameter)
+           (cffi:with-foreign-object (value :int)
+             (setf (cffi:mem-ref value :int) 0)
+             (gl functions "glGetIntegerv" :unsigned-int parameter :pointer value :void)
+             (cffi:mem-ref value :int)))
+         (store (parameter value)
+           (gl functions "glPixelStorei" :unsigned-int parameter :int value :void))
+         (bind (buffer)
+           (gl functions "glBindBuffer" :unsigned-int +gl-pixel-pack-buffer+
+                                        :unsigned-int buffer :void)))
+    (let ((buffer (value +gl-pixel-pack-buffer-binding+))
+          (values (loop for (parameter) in *pack-parameters* collect (value parameter))))
+      (unwind-protect
+           (progn
+             (bind 0)
+             (loop for (parameter . default) in *pack-parameters*
+                   do (store parameter default))
+             (funcall function))
+        (loop for (parameter) in *pack-parameters*
+              for value in values
+              do (store parameter value))
+        (bind buffer)))))
+
 (defun read-framebuffer (framebuffer)
   "The pixels of FRAMEBUFFER, which is left bound: a fresh array of octets of the
 dimensions (HEIGHT WIDTH 4), row 0 the top of the picture, channels red, green, blue,
-alpha."
-  (bind-framebuffer framebuffer)
-  (let* ((width (framebuffer-width framebuffer))
+alpha. The pixel-pack state of the GL context does not matter and is kept. A read
+that GL refuses is IMPELLER-CALL-ERROR (glReadPixels); to tell, the function takes
+the errors earlier GL calls left for glGetError. A destroyed FRAMEBUFFER is
+IMPELLER-FRAMEBUFFER-DESTROYED."
+  (check-live framebuffer)
+  (let* ((functions (framebuffer-functions framebuffer))
+         (width (framebuffer-width framebuffer))
          (height (framebuffer-height framebuffer))
          (stride (* 4 width))
          (rows (cffi:make-shareable-byte-vector (* stride height)))
          (pixels (make-array (list height width 4) :element-type '(unsigned-byte 8))))
     (declare (type (simple-array (unsigned-byte 8) (*)) rows)
              (type (simple-array (unsigned-byte 8) (* * *)) pixels))
-    ;; Rows of whole RGBA pixels have GL's default pack alignment of 4.
-    (cffi:with-pointer-to-vector-data (pointer rows)
-      (with-impeller-float-traps
-        (gl (framebuffer-functions framebuffer) "glReadPixels"
-            :int 0 :int 0 :int width :int height
-            :unsigned-int +gl-rgba+ :unsigned-int +gl-unsigned-byte+ :pointer pointer :void)))
+    (with-impeller-float-traps
+      (clear-gl-errors functions)
+      (bind-framebuffer framebuffer)
+      (call-with-default-pack-state
+       functions
+       (lambda ()
+         (cffi:with-pointer-to-vector-data (pointer rows)
+           (gl functions "glReadPixels"
+               :int 0 :int 0 :int width :int height
+               :unsigned-int +gl-rgba+ :unsigned-int +gl-unsigned-byte+ :pointer pointer :void))
+         (unless (= +gl-no-error+ (gl functions "glGetError" :unsigned-int))
+           (error 'impeller-call-error :function "glReadPixels")))))
     ;; GL gives the bottom row first.
     (dotimes (row height pixels)
       (let ((from (* stride (- height row 1)))

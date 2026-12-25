@@ -18,6 +18,8 @@
    #:impeller-version-mismatch-actual
    #:impeller-call-error
    #:impeller-call-error-function
+   #:impeller-framebuffer-destroyed
+   #:impeller-framebuffer-destroyed-framebuffer
    #:retry
    ;; calls and handles
    #:call-with-impeller-float-traps

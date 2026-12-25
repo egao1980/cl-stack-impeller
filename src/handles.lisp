@@ -7,10 +7,12 @@
   (let ((prefix "IMPELLER-") (suffix "-RELEASE"))
     (loop for (nil . function) in (cl-stack-impeller.ffi:impeller-bindings)
           for name = (symbol-name function)
+          for end = (- (length name) (length suffix))
           when (uiop:string-suffix-p name suffix)
-            collect (cons (intern (subseq name (length prefix) (- (length name) (length suffix)))
-                                  :keyword)
-                          function)))
+            collect (if (and (uiop:string-prefix-p prefix name) (< (length prefix) end))
+                        (cons (intern (subseq name (length prefix) end) :keyword) function)
+                        (error "The release function ~A is not named ~A<type>~A: its handle type is not known."
+                               name prefix suffix))))
   "The release function of each handle type, such as
 (:PAINT . CL-STACK-IMPELLER.FFI:IMPELLER-PAINT-RELEASE), in header order.")
 
@@ -28,29 +30,42 @@ calls a generated function, else FORM as text."
       (let ((*print-length* 4) (*print-level* 3) (*print-pretty* nil) (*print-readably* nil))
         (prin1-to-string form))))
 
-(defun call-with-handle (function-name constructor release continuation)
-  "Call CONTINUATION with the handle CONSTRUCTOR gives and return its values. The
-handle is released once, on every way out. NULL is IMPELLER-CALL-ERROR."
-  (let ((handle (funcall constructor)))
-    (when (cffi:null-pointer-p handle)
-      (error 'impeller-call-error :function function-name))
-    (unwind-protect (funcall continuation handle)
-      (with-impeller-float-traps (funcall release handle)))))
+(defun call-with-handles (function)
+  "Call FUNCTION and return its values. Its argument is a function of a C name, a
+release function and a handle: it returns the handle, which is then released once,
+on every way out, the last one first. NULL is IMPELLER-CALL-ERROR."
+  (let ((handles '()))
+    (labels ((own (function-name release handle)
+               (when (cffi:null-pointer-p handle)
+                 (error 'impeller-call-error :function function-name))
+               (push (cons release handle) handles)
+               handle)
+             (release-all ()
+               (when handles
+                 (destructuring-bind (release . handle) (pop handles)
+                   ;; One that unwinds does not keep the others alive.
+                   (unwind-protect (with-impeller-float-traps (funcall release handle))
+                     (release-all))))))
+      (unwind-protect (funcall function #'own)
+        (release-all)))))
 
 (defmacro with-impeller-handles ((&rest bindings) &body body)
   "Run BODY with each variable bound to an Impeller handle, and return its values.
 A binding is (VARIABLE TYPE FORM); TYPE is a keyword, the C handle type without
 Impeller (:PAINT, :DISPLAY-LIST-BUILDER). FORM makes the handle and sees the
-variables before it. Every handle is released once on every way out, the last made
-first. A FORM that gives NULL is IMPELLER-CALL-ERROR: BODY does not run, and the
-handles made before it are released."
-  (labels ((expand (bindings)
-             (if (null bindings)
-                 body
-                 (destructuring-bind (variable type form) (first bindings)
-                   (check-type variable (and symbol (not null)))
-                   `((call-with-handle ,(form-function-name form)
-                                       (lambda () ,form)
-                                       #',(release-function type)
-                                       (lambda (,variable) ,@(expand (rest bindings)))))))))
-    `(locally ,@(expand bindings))))
+variables before it. Declarations at the head of BODY are as in LET*. Every handle
+is released once on every way out, the last made first. A FORM that gives NULL is
+IMPELLER-CALL-ERROR: BODY does not run, and the handles made before it are released.
+Only the releases run with float traps masked: the FORMs and BODY call Impeller
+themselves, so put WITH-IMPELLER-FLOAT-TRAPS around the whole."
+  (if (null bindings)
+      `(locally ,@body)
+      (let ((own (gensym "OWN")))
+        `(call-with-handles
+          (lambda (,own)
+            (let* ,(loop for binding in bindings
+                         collect (destructuring-bind (variable type form) binding
+                                   (check-type variable (and symbol (not null)))
+                                   `(,variable (funcall ,own ,(form-function-name form)
+                                                        #',(release-function type) ,form))))
+              ,@body))))))

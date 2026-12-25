@@ -1,11 +1,11 @@
 (in-package #:cl-stack-impeller.generator)
 
-;;; Reading a header into declarations. Comments go first, then the lines of the
-;;; preprocessor: integer macros are kept, everything else on such a line is
-;;; dropped, so both branches of an #if are read and #include is not followed.
-;;; The rest is cut into statements at each ; outside braces. A statement that is
-;;; not one of the forms known here is an error: nothing is skipped silently but
-;;; prototypes with ... or a va_list.
+;;; Reading a header into declarations. Continued lines are joined first, then
+;;; comments go, as in C, then the lines of the preprocessor: integer macros are
+;;; kept, everything else on such a line is dropped, so both branches of an #if are
+;;; read and #include is not followed. The rest is cut into statements at each ;
+;;; outside braces. A statement that is not one of the forms known here is an error:
+;;; nothing is skipped silently but prototypes with ... or a va_list.
 ;;;
 ;;; Types are only spelled out here (C-TYPE). What they mean is resolve.lisp's.
 
@@ -51,16 +51,15 @@ An unterminated literal ends at its line's end."
           finally (return (length text)))))
 
 (defun strip-comments (text)
-  "TEXT without C comments and carriage returns. Literals are copied as they
-are, and a block comment leaves a space and its newlines."
+  "TEXT without C comments. Literals are copied as they are, and a block comment
+leaves a space and its newlines."
   (with-output-to-string (out)
     (let ((index 0) (end (length text)))
       (flet ((next-is (char)
                (and (< (1+ index) end) (char= char (char text (1+ index))))))
         (loop while (< index end)
               do (let ((char (char text index)))
-                   (cond ((char= char #\Return) (incf index))
-                         ((and (char= char #\/) (next-is #\*))
+                   (cond ((and (char= char #\/) (next-is #\*))
                           (let ((close (or (search "*/" text :start2 (+ index 2)) end)))
                             (write-char #\Space out)
                             (loop for position from index below close
@@ -76,14 +75,16 @@ are, and a block comment leaves a space and its newlines."
                          (t (write-char char out) (incf index)))))))))
 
 (defun join-continued-lines (text)
-  "TEXT with each backslash at a line's end, and that line end, as a space."
-  (with-output-to-string (out)
-    (loop with start = 0
-          for backslash = (search '(#\\ #\Newline) text :start2 start)
-          do (write-string text out :start start :end backslash)
-          while backslash
-          do (write-char #\Space out)
-             (setf start (+ backslash 2)))))
+  "TEXT without carriage returns and without each backslash at a line's end and that
+line end. As in C, this comes before comments are looked for: the line after a //
+comment that ends in a backslash is comment too."
+  (let ((text (remove #\Return text)))
+    (with-output-to-string (out)
+      (loop with start = 0
+            for backslash = (search '(#\\ #\Newline) text :start2 start)
+            do (write-string text out :start start :end backslash)
+            while backslash
+            do (setf start (+ backslash 2))))))
 
 (defun tokenize (text)
   "The C tokens of TEXT as strings: words and numbers, literals, the ellipsis,
@@ -308,7 +309,7 @@ before the statement that follows it."
       (let ((text (uiop:read-file-string (merge-pathnames name directory)
                                          :external-format :latin-1)))
         (dolist (statement (split-tokens
-                            (tokenize (read-directives (join-continued-lines (strip-comments text))
+                            (tokenize (read-directives (strip-comments (join-continued-lines text))
                                                        header))
                             ";"))
           (read-statement statement header))))

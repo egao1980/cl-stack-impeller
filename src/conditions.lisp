@@ -34,10 +34,10 @@
 
 (define-condition impeller-version-mismatch (impeller-error)
   ((expected :initarg :expected :reader impeller-version-mismatch-expected
-             :documentation "The version asked for: by default the version of the header.")
+             :documentation "The version asked for: by default the version of the header. When only the variant differs, it ends in the variant: \"1.4.0 (variant 1)\".")
    (actual :initarg :actual :reader impeller-version-mismatch-actual
-           :documentation "The version of the loaded library."))
-  (:documentation "The loaded Impeller library is not the version asked for. Restart: CONTINUE (use the loaded library).")
+           :documentation "The version of the loaded library, with its variant when only that differs."))
+  (:documentation "The loaded Impeller library is not the version asked for, or not the variant of the header. Restart: CONTINUE (use the loaded library).")
   (:report (lambda (condition stream)
              (format stream "The loaded Impeller library is version ~A, and version ~A was expected."
                      (impeller-version-mismatch-actual condition)
@@ -50,3 +50,11 @@
   (:report (lambda (condition stream)
              (format stream "~A failed, or could not be had."
                      (impeller-call-error-function condition)))))
+
+(define-condition impeller-framebuffer-destroyed (impeller-error)
+  ((framebuffer :initarg :framebuffer :reader impeller-framebuffer-destroyed-framebuffer
+                :documentation "The framebuffer that was destroyed."))
+  (:documentation "BIND-FRAMEBUFFER or READ-FRAMEBUFFER was given a framebuffer that DESTROY-FRAMEBUFFER has destroyed. No GL call was made. There is no restart: the pixels are gone, and binding nothing would leave the caller drawing somewhere else.")
+  (:report (lambda (condition stream)
+             (format stream "~S is destroyed: it cannot be bound or read."
+                     (impeller-framebuffer-destroyed-framebuffer condition)))))

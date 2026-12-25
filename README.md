@@ -9,7 +9,7 @@ and a CFFI binding generated from the header. It is the drawing layer under
 not call it: they use `ui-protocol`. It is for people who write or debug a UI
 backend.
 
-**Status:** Windows x86-64 with SBCL. Nothing is published yet.
+**Status:** Windows x86-64 with SBCL. The only overlay taken and published is `windows-amd64`; Linux and macOS are not built.
 
 The Lisp code is MIT. The bundled library is BSD 3-clause (the Flutter
 Authors) with third-party code compiled in (Skia, HarfBuzz, ICU, FreeType and
@@ -22,7 +22,7 @@ software are copyright The FreeType Project (www.freetype.org).
 |--|--|
 | ASDF | `cl-stack-impeller` (and `cl-stack-impeller/generator`, a development tool) |
 | Version | `1.4.0.0`: Impeller interop 1.4.0 plus the package revision |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-impeller:<impeller-ver>.<rev>` (not published yet) |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-impeller:1.4.0.0` |
 | Tracks | [egao1980/cl-stack#1201](https://github.com/egao1980/cl-stack/issues/1201) (slice UI1) |
 | Upstream | Flutter 3.50.4, engine commit `9cd60c2018612c4602571f959abc20236181c996`, Impeller interop version 1.4.0, **prebuilt by Flutter's CI** |
 | Contract | [ui.md, "Self-drawn backend on Impeller (UI)"](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md#self-drawn-backend-on-impeller-ui) |
@@ -117,20 +117,24 @@ resolver: a function of a GL function's name that returns its address.
 | `(impeller-platform)` | the overlay pair of this image, such as `"windows-amd64"` |
 | `(impeller-library-path)` | the library file that was loaded, or NIL |
 | `(load-impeller-library &key directory)` | loads the library and returns its path; with `directory`, looks only there |
-| `(check-impeller-version &optional expected)` | the library's version when it equals `expected`, else `impeller-version-mismatch` (restart `continue`) |
+| `(check-impeller-version &optional expected)` | the library's version when it equals `expected` and the library is of the header's variant, else `impeller-version-mismatch` (restart `continue`) |
 | `(with-impeller-float-traps &body)`, `(call-with-impeller-float-traps thunk)` | run with `:invalid :divide-by-zero :overflow :inexact` masked |
-| `(with-impeller-handles ((variable type form)...) &body)` | binds handles in order, as `let*`; releases each once on every way out, the last made first |
+| `(with-impeller-handles ((variable type form)...) &body)` | binds handles in order, as `let*`, declarations included; releases each once on every way out, the last made first |
 | `(make-opengl-es-context resolver)` | an Impeller context on the current OpenGL ES context; the caller releases it |
 | `(make-framebuffer resolver width height)` | a `framebuffer` (RGBA8, depth 24, stencil 8), left bound; `framebuffer-name`, `framebuffer-width`, `framebuffer-height` read it |
-| `(bind-framebuffer fb)`, `(unbind-framebuffer fb)` | bind it, or framebuffer 0 (the window's) |
-| `(read-framebuffer fb)` | its pixels: a fresh octet array `(height width 4)`, row 0 the top, RGBA |
+| `(bind-framebuffer fb)`, `(unbind-framebuffer fb)` | bind it, or framebuffer 0 (the window's). To bind a destroyed one is `impeller-framebuffer-destroyed` |
+| `(read-framebuffer fb)` | its pixels: a fresh octet array `(height width 4)`, row 0 the top, RGBA. A destroyed one is `impeller-framebuffer-destroyed` |
 | `(destroy-framebuffer fb)` | deletes its GL objects: T, or NIL when that is done already |
 
 The type of a handle is a keyword, the C type without `Impeller`: `:paint`,
-`:display-list-builder`. A form that gives NULL signals `impeller-call-error`,
-whose `impeller-call-error-function` is the C name of the function the form
-calls. A GL function the resolver does not have, and an incomplete framebuffer,
-signal it too. Every condition is an `impeller-error`.
+`:display-list-builder`. A form that gives NULL signals `impeller-call-error`. Its
+`impeller-call-error-function` is a string: the C name of the generated function
+when the form is a direct call of one, else the form as text. A GL function the
+resolver does not have, an incomplete framebuffer and a `glReadPixels` that GL
+refuses signal it too, with the GL function's name. `bind-framebuffer` and
+`read-framebuffer` signal `impeller-framebuffer-destroyed` (reader
+`impeller-framebuffer-destroyed-framebuffer`) for a destroyed framebuffer, before
+any GL call. Every condition is an `impeller-error`.
 
 ```lisp
 ;; An OpenGL ES 3 context is current; RESOLVER finds its functions.
@@ -148,6 +152,10 @@ signal it too. Every condition is an `impeller-error`.
 - `make-framebuffer` leaves texture 0 and renderbuffer 0 bound. When it signals
   because the framebuffer is incomplete (a size the driver refuses, for example),
   GL keeps the driver's error for `glGetError`.
+- `read-framebuffer` sets the pixel-pack state it needs (`GL_PACK_*` and the pack
+  buffer) and puts back what it found. To tell whether the read failed it first
+  takes the errors that earlier GL calls left: read `glGetError` before it if you
+  want them.
 - One image holds one Impeller library: asking for a second, different file is an
   `impeller-error`.
 
@@ -158,7 +166,9 @@ signal it too. Every condition is an `impeller-error`.
   context belongs to one thread at a time. The binding does not check either.
 - Mask float traps around each call of a generated function
   (`with-impeller-float-traps`). The functions of `cl-stack-impeller` mask their
-  own, and `with-impeller-handles` masks the releases.
+  own. `with-impeller-handles` masks the releases only: its forms and its body run
+  with the caller's traps, so put `with-impeller-float-traps` around the whole, as
+  in the example above.
 - **Release every Impeller object, the context included, before the GL context
   and the window go**, and a Vulkan context before the Vulkan loader is unloaded.
   Destroy a framebuffer before its GL context. An Impeller context that outlives
@@ -171,9 +181,9 @@ On 2026-12-25, Windows 11, NVIDIA GeForce RTX 3060, SBCL 2.6.11:
 - The driver's own OpenGL ES profile works, with no ANGLE: `GL_VERSION` is
   `OpenGL ES 3.2 NVIDIA 610.88`. A Vulkan context is created and released too.
 - `impeller.dll` is 6887424 bytes.
-- The first frame was read back 103 ms after the frame test began (114 ms in an
-  earlier run): SDL start, window, both contexts, text layout, drawing and
-  read-back. Both runs were in a live image, not through `cl-repo.cmd test`.
+- The first frame was read back 85 ms after the frame test began, in a run of
+  `cl-repo.cmd test`: SDL start, window, both contexts, text layout, drawing and
+  read-back.
 - `ImpellerGlyphInfoGetGraphemeClusterBounds` of 1.4.0 fills its rect with the two
   origins exchanged: `x` holds the distance down and `y` the distance across
   (`width` and `height` are right). The binding does not correct it. A test fails
@@ -197,7 +207,8 @@ After a pin change, refresh `vendor/impeller/` with the script, then:
 
 Commit the header and `src/bindings.lisp` together. A test fails when the
 committed file is not the generator's output. The generator needs no compiler and
-no network. It reads both branches of every `#if`. Prototypes with `...` or a
+no network. It joins continued lines before it drops comments, as C does, and
+reads both branches of every `#if`. Prototypes with `...` or a
 `va_list` are left out (1.4.0 has none). Any other declaration it does not know is
 an error, and then nothing is written: an unknown type, a struct by value, a name
 declared twice.
