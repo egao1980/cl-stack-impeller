@@ -11,7 +11,11 @@ The library is loaded at ASDF load.
 checks both. The CFFI binding is not written yet and nothing is published.
 
 The Lisp code is MIT. The bundled library is BSD 3-clause (the Flutter
-Authors) with third-party code compiled in: see [NOTICE](NOTICE).
+Authors) with third-party code compiled in (Skia, HarfBuzz, ICU, FreeType and
+others): see [NOTICE](NOTICE) and
+[LICENSES/flutter-engine-LICENSE.txt](LICENSES/flutter-engine-LICENSE.txt),
+the Flutter engine's licence file of the pinned commit. Portions of this
+software are copyright The FreeType Project (www.freetype.org).
 
 | | |
 |--|--|

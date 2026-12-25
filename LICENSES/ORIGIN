@@ -1,0 +1,25 @@
+flutter-engine-LICENSE.txt is the unmodified file
+
+  engine/src/flutter/sky/packages/sky_engine/LICENSE
+
+of https://github.com/flutter/flutter at commit
+9cd60c2018612c4602571f959abc20236181c996 (Flutter 3.50.4), fetched 2026-12-25
+from
+
+  https://raw.githubusercontent.com/flutter/flutter/9cd60c2018612c4602571f959abc20236181c996/engine/src/flutter/sky/packages/sky_engine/LICENSE
+
+  1331982 bytes
+  SHA-256      0d5050142d6b4605704d8844fcd5656ac23e718cf8f7d1e41149950da5edb4ef
+  git blob id  066397024bfc9260ef7d7bd13c9871273c54c30b (as the tree of that
+               commit lists it; recomputed from the fetched bytes)
+
+It is the file the SDK archive's own notice (vendor/impeller/LICENSE.sdk.md)
+names as the licence of the bundle. It is the Flutter engine's whole licence
+file: 72 packages, each a block of package names followed by the notices that
+apply to them. It covers more than impeller.dll contains; no per-library
+subset is published. Among the packages: flutter, skia, harfbuzz, icu,
+freetype2, libpng, libjpeg-turbo, libwebp, wuffs, zlib, brotli, abseil-cpp,
+flatbuffers, glslang, spirv-cross, spirv-tools, shaderc, vulkan-headers,
+vulkan_memory_allocator, volk, libcxx, libcxxabi.
+
+Refresh it together with the pins of scripts/fetch-impeller.ps1. Do not edit it.

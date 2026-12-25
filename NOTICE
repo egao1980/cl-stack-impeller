@@ -16,8 +16,16 @@ Impeller (the Flutter engine)
   commit, which holds the notices of the third-party code compiled into the
   library (Skia, HarfBuzz, ICU, FreeType and others).
 
-NOT YET IN THIS REPOSITORY: the text of that sky_engine LICENSE. It must be
-added under LICENSES/ before any overlay is published.
+  That file is LICENSES/flutter-engine-LICENSE.txt, unmodified (see
+  LICENSES/ORIGIN for its source and digest). It is the engine's whole
+  licence file and covers more than the library contains. It must travel
+  with every copy of the library: the package ships LICENSE, NOTICE,
+  LICENSES/ and vendor/impeller/LICENSE.sdk.md beside the overlay.
+
+This software is based in part on the work of the FreeType Team. Portions of
+this software are copyright The FreeType Project (www.freetype.org). All
+rights reserved. (The disclaimer the FreeType licence in that file asks of a
+binary redistribution.)
 
 The vendored header vendor/impeller/include/impeller.h is the unmodified file
 of the same archive (see vendor/impeller/ORIGIN).
