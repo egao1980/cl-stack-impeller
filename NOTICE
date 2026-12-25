@@ -1,0 +1,23 @@
+cl-stack-impeller bundles the Impeller shared library, prebuilt by the Flutter
+project's own CI and distributed as platform overlays of the package. The Lisp
+code of the binding is under the MIT license (LICENSE). The bundled library is
+not.
+
+Impeller (the Flutter engine)
+  Source:   https://github.com/flutter/flutter, engine/src/flutter/impeller,
+            engine commit 9cd60c2018612c4602571f959abc20236181c996
+            (Flutter 3.50.4)
+  Archive:  https://storage.googleapis.com/flutter_infra_release/flutter/9cd60c2018612c4602571f959abc20236181c996/windows-x64/impeller_sdk.zip
+            108142797 bytes
+            SHA-256 2393bd4b2141c1cef7da06f763e6328645cbe0be03057dc9385fb4f38fa248df
+  Licence:  BSD 3-clause, Copyright 2013 The Flutter Authors.
+  The archive's own notice is vendor/impeller/LICENSE.sdk.md. It names the
+  licence of the bundle as the Flutter engine's sky_engine LICENSE of that
+  commit, which holds the notices of the third-party code compiled into the
+  library (Skia, HarfBuzz, ICU, FreeType and others).
+
+NOT YET IN THIS REPOSITORY: the text of that sky_engine LICENSE. It must be
+added under LICENSES/ before any overlay is published.
+
+The vendored header vendor/impeller/include/impeller.h is the unmodified file
+of the same archive (see vendor/impeller/ORIGIN).

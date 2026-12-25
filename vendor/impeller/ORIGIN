@@ -1,0 +1,12 @@
+include/impeller.h and LICENSE.sdk.md are unmodified files of
+
+  https://storage.googleapis.com/flutter_infra_release/flutter/9cd60c2018612c4602571f959abc20236181c996/windows-x64/impeller_sdk.zip
+  108142797 bytes
+  SHA-256 2393bd4b2141c1cef7da06f763e6328645cbe0be03057dc9385fb4f38fa248df
+
+Flutter 3.50.4, engine commit 9cd60c2018612c4602571f959abc20236181c996.
+impeller.h: 129385 bytes, SHA-256 b572ed76b826c429807c2015b50b5ce66c86878c1277c20e83c906c97e33ce0d,
+IMPELLER_VERSION 1.4.0 (variant 1).
+
+Refresh with scripts/fetch-impeller.ps1 -Vendor after changing the pins there.
+Do not edit these files.
