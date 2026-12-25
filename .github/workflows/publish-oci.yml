@@ -1,0 +1,93 @@
+# Take the pinned Impeller shared library (overlay) + publish via cl-repository reusable workflow.
+# Only windows-amd64 is taken today: the Linux and macOS overlays are not built yet.
+name: Publish OCI Package
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Package version, header version + revision (input, else v* tag, else .asd :version)"
+        required: false
+        default: ""
+      registry:
+        description: "OCI registry (default: ghcr.io)"
+        required: false
+        default: "ghcr.io"
+
+jobs:
+  # Package version = impeller.h's version + package revision. Input, else the
+  # v* tag, else the .asd :version. The engine commit, the zip's size, SHA-256
+  # and MD5, and the library's own SHA-256 are pinned in
+  # scripts/fetch-impeller.ps1, which stops on any mismatch.
+  resolve-version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: ver
+        shell: bash
+        run: |
+          V="${{ inputs.version }}"
+          if [ -z "$V" ] && [[ "${GITHUB_REF_NAME}" == v* ]]; then
+            V="${GITHUB_REF_NAME#v}"
+          fi
+          if [ -z "$V" ]; then
+            V="$(sed -nE 's/^[[:space:]]*:version[[:space:]]+"([^"]+)".*/\1/p' cl-stack-impeller.asd | head -1)"
+          fi
+          [ -n "$V" ] || { echo "could not resolve package version" >&2; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "package version=$V"
+
+  build:
+    needs: [resolve-version]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows
+            arch: amd64
+            runner: windows-latest
+
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Fetch and check the Impeller shared library (Windows)
+        shell: pwsh
+        run: |
+          .\scripts\fetch-impeller.ps1
+          New-Item -ItemType Directory -Force -Path native-bundle | Out-Null
+          Copy-Item -Path "lib\${{ matrix.os }}-${{ matrix.arch }}\*" -Destination native-bundle -Recurse -Force
+
+      - name: Upload native artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: native-${{ matrix.os }}-${{ matrix.arch }}
+          path: native-bundle/
+
+  # The licence texts travel with the library: LICENSE (the Lisp code), NOTICE,
+  # LICENSES/ (the Flutter engine's third-party notices) and vendor/ (the
+  # header and the SDK's own notice).
+  publish:
+    needs: [build, resolve-version]
+    permissions:
+      contents: read
+      packages: write
+    uses: egao1980/cl-repository/.github/workflows/publish-native-package.yml@main
+    with:
+      package-name: cl-stack-impeller
+      version: ${{ needs.resolve-version.outputs.version }}
+      registry: ${{ inputs.registry || 'ghcr.io' }}
+      source-paths: |
+        cl-stack-impeller.asd
+        src
+        generator
+        vendor
+        LICENSE
+        LICENSES
+        README.md
+        NOTICE
+    secrets: inherit
