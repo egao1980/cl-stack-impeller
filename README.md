@@ -121,6 +121,8 @@ resolver: a function of a GL function's name that returns its address.
 | `(with-impeller-float-traps &body)`, `(call-with-impeller-float-traps thunk)` | run with `:invalid :divide-by-zero :overflow :inexact` masked |
 | `(with-impeller-handles ((variable type form)...) &body)` | binds handles in order, as `let*`, declarations included; releases each once on every way out, the last made first |
 | `(make-opengl-es-context resolver)` | an Impeller context on the current OpenGL ES context; the caller releases it |
+| `(with-opengl-es-context (variable resolver) &body)` | the same around a body: releases the context and deletes the framebuffers Impeller leaves behind, on every way out |
+| `(delete-leftover-framebuffers resolver &key keep)` | that deletion alone, for a context released by hand: every framebuffer of the GL context but the names in `keep`; how many |
 | `(make-framebuffer resolver width height)` | a `framebuffer` (RGBA8, depth 24, stencil 8), left bound; `framebuffer-name`, `framebuffer-width`, `framebuffer-height` read it |
 | `(bind-framebuffer fb)`, `(unbind-framebuffer fb)` | bind it, or framebuffer 0 (the window's). To bind a destroyed one is `impeller-framebuffer-destroyed` |
 | `(read-framebuffer fb)` | its pixels: a fresh octet array `(height width 4)`, row 0 the top, RGBA. A destroyed one is `impeller-framebuffer-destroyed` |
@@ -173,6 +175,12 @@ any GL call. Every condition is an `impeller-error`.
   and the window go**, and a Vulkan context before the Vulkan loader is unloaded.
   Destroy a framebuffer before its GL context. An Impeller context that outlives
   its GL context can end the Lisp process seconds later, with no condition.
+- **End a session with `with-opengl-es-context`**, or call
+  `delete-leftover-framebuffers` between the release of the Impeller context and the
+  end of the GL context. Impeller draws a layer into a framebuffer of its own and
+  keeps it when its context is released; the driver seen here (below) then ends the
+  process, with an access violation, when the GL context is destroyed (#4). The
+  GL context must still be current. Framebuffer names are searched up to 4096.
 
 ## What was seen from Lisp
 

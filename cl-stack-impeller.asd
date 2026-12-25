@@ -1,5 +1,5 @@
 (defsystem "cl-stack-impeller"
-  :version "1.4.0.0"
+  :version "1.4.0.1"
   :description "CFFI binding and native overlays for Impeller, Flutter's 2D renderer, through its standalone C interface"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -59,6 +59,7 @@
                (:file "text-test")
                (:file "gl-test")
                (:file "frame-test")
+               (:file "teardown-test")
                (:file "review-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
