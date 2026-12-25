@@ -237,3 +237,50 @@ current: T. NIL when it is destroyed already."
                       (framebuffer-texture framebuffer)
                       (framebuffer-renderbuffer framebuffer)))
     t))
+
+(defconstant +highest-framebuffer-name+ 4096
+  "How far the framebuffer names are searched. GL cannot be asked for the names in use; a
+driver gives them out from 1.")
+
+(defun gl-function (resolver name)
+  "The address of the GL function NAME, or IMPELLER-CALL-ERROR when RESOLVER has none."
+  (or (resolved-address resolver name)
+      (error 'impeller-call-error :function name)))
+
+(defun live-framebuffer-names (resolver)
+  "The names the current GL context has framebuffers for, in ascending order."
+  (let ((framebuffer-p (gl-function resolver "glIsFramebuffer")))
+    (with-impeller-float-traps
+      (loop for name from 1 to +highest-framebuffer-name+
+            when (plusp (cffi:foreign-funcall-pointer framebuffer-p () :unsigned-int name :uint8))
+              collect name))))
+
+(defun delete-leftover-framebuffers (resolver &key keep)
+  "Delete the framebuffers of the current GL context whose names are not in the list KEEP.
+Returns how many. For the end of a session: after the Impeller context is released and before
+the GL context is destroyed. Impeller keeps the framebuffer of a layer when its context is
+released, and a driver can end the process on it when the GL context goes. RESOLVER as in
+MAKE-OPENGL-ES-CONTEXT; a function it does not have is IMPELLER-CALL-ERROR."
+  (let ((delete (gl-function resolver "glDeleteFramebuffers"))
+        (names (set-difference (live-framebuffer-names resolver) keep)))
+    (cffi:with-foreign-object (object :unsigned-int)
+      (with-impeller-float-traps
+        (dolist (name names)
+          (setf (cffi:mem-ref object :unsigned-int) name)
+          (cffi:foreign-funcall-pointer delete () :int 1 :pointer object :void))))
+    (length names)))
+
+(defun call-with-opengl-es-context (function resolver)
+  "Call FUNCTION as WITH-OPENGL-ES-CONTEXT runs its body."
+  (let ((keep (live-framebuffer-names resolver)))
+    (unwind-protect
+         (with-impeller-handles ((context :context (make-opengl-es-context resolver)))
+           (funcall function context))
+      (delete-leftover-framebuffers resolver :keep keep))))
+
+(defmacro with-opengl-es-context ((variable resolver) &body body)
+  "Run BODY with VARIABLE bound to the Impeller context MAKE-OPENGL-ES-CONTEXT makes with
+RESOLVER. On every way out the context is released and then every framebuffer made since is
+deleted: those Impeller leaves behind, and any BODY made and did not destroy. The GL context
+can then be destroyed. BODY releases every other Impeller object it made."
+  `(call-with-opengl-es-context (lambda (,variable) ,@body) ,resolver))

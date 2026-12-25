@@ -35,4 +35,6 @@
    #:bind-framebuffer
    #:unbind-framebuffer
    #:read-framebuffer
-   #:destroy-framebuffer))
+   #:destroy-framebuffer
+   #:with-opengl-es-context
+   #:delete-leftover-framebuffers))
