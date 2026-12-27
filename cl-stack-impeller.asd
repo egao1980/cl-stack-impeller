@@ -39,14 +39,13 @@
                (:file "resolve")
                (:file "emit")))
 
-;; The contract tests of slice UI1 (.team-solve/task.md). "cl-stack-impeller/generator"
-;; is the binding generator that slice adds; cl-stack-sdl3 gives the tests their
-;; window and their OpenGL ES context, and is a dependency of the tests only.
+;; The contract tests of slices UI1 (.team-solve/task.md) and UI6. cl-stack-sdl3 gives
+;; "cl-stack-impeller/tests" its windows and OpenGL ES contexts; the headless tests load without
+;; it and hold the Metal tests, whose targets belong to no window.
 (defsystem "cl-stack-impeller/headless-tests"
   :description "The tests that need the library but no window, GL driver or Vulkan: what CI runs"
   :depends-on ("cl-stack-impeller"
                "cl-stack-impeller/generator"
-               "cl-stack-sdl3"
                "cffi"
                "float-features"
                (:version "rove" "0.15.1")
@@ -59,17 +58,19 @@
                (:file "bindings-test")
                (:file "handles-test")
                (:file "text-test")
-               (:file "drawing-test"))
+               (:file "drawing-test")
+               (:file "metal-support"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))
 
 (defsystem "cl-stack-impeller/tests"
   :description "All tests: the headless ones and those with a hidden window"
-  :depends-on ("cl-stack-impeller/headless-tests")
+  :depends-on ("cl-stack-impeller/headless-tests" "cl-stack-sdl3")
   :pathname "tests"
   :serial t
-  :components ((:file "gl-test")
+  :components ((:file "window")
+               (:file "gl-test")
                (:file "frame-test")
                (:file "teardown-test")
                (:file "review-test"))
@@ -77,3 +78,11 @@
                     (unless (symbol-call :rove :run '("cl-stack-impeller/headless-tests"
                                                       "cl-stack-impeller/tests"))
                       (error "tests failed for ~A" (component-name c)))))
+
+;; What was measured of Metal before it was relied on (README, "Metal"): macOS only, by hand.
+(defsystem "cl-stack-impeller/metal-probe"
+  :description "Measures how an offscreen Metal drawable is read back"
+  :depends-on ("cl-stack-impeller/headless-tests")
+  :pathname "probe"
+  :components ((:file "metal-probe"))
+  :perform (test-op (o c) (symbol-call :cl-stack-impeller/tests :run-metal-probe)))
