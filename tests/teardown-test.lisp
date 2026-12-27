@@ -126,6 +126,9 @@ the GL context, the window and SDL of the last are gone."
        (uiop:quit 0))))
 
 (deftest-gl a-session-that-ends-on-a-layer-does-not-end-the-process
+  #-sbcl
+  (skip "the child's command line is SBCL's")
+  #+sbcl
   (uiop:with-temporary-file (:stream stream :pathname script :type "lisp" :direction :output)
     (with-standard-io-syntax
       (format stream "(require :asdf)~%")
