@@ -315,7 +315,7 @@ On 2026-12-27, SBCL:
 | Platform | GPU or driver | Run |
 |----------|---------------|-----|
 | Windows 11 x86-64 | NVIDIA GeForce RTX 3060 | everything but Metal |
-| macOS arm64 | Apple M4 | the headless tests, Metal included |
+| macOS arm64, two machines | Apple M4, Apple M2 | the headless tests, Metal included |
 | macOS arm64, hosted by GitHub | "Apple Paravirtual device" (a virtual GPU) | everything: the headless tests and the layer of a hidden SDL window |
 | Linux x86-64 and arm64, hosted, on X11 (EGL) and on Wayland | Mesa 25.2.8 llvmpipe, a software driver | everything but Metal and Vulkan |
 
