@@ -47,6 +47,24 @@
         (error "proc_pid_rusage failed"))
       (cffi:mem-ref info :uint64 72))))
 
+(cffi:defcallback no-drawable :pointer ((layer :pointer) (selector :pointer))
+  (declare (ignore layer selector))
+  (cffi:null-pointer))
+
+(defun drained-layer ()
+  "A CAMetalLayer whose nextDrawable gives nil, as the layer of a covered window may. A layer
+of no window gives any number of drawables, so this one is of a class of its own. The
+caller releases it."
+  (let ((class (cffi:foreign-funcall-pointer (native "objc_allocateClassPair") ()
+                                             :pointer (objc-class "CAMetalLayer")
+                                             :string (format nil "DrainedLayer~D" (random 1000000000))
+                                             :uint64 0 :pointer)))
+    (cffi:foreign-funcall-pointer (native "class_addMethod") ()
+                                  :pointer class :pointer (selector "nextDrawable")
+                                  :pointer (cffi:callback no-drawable) :string "@@:" :uint8)
+    (cffi:foreign-funcall-pointer (native "objc_registerClassPair") () :pointer class :void)
+    (msg (msg class "alloc" :pointer) "init" :pointer)))
+
 (defun call-with-layer (width height function)
   "Call FUNCTION with a CAMetalLayer that belongs to no window, WIDTH by HEIGHT pixels."
   (let ((layer (msg (msg (objc-class "CAMetalLayer") "alloc" :pointer) "init" :pointer))

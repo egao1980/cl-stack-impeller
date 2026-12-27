@@ -8,6 +8,13 @@
   (sb-ext:add-package-local-nickname '#:sdl3 '#:cl-stack-sdl3)
   (sb-ext:add-package-local-nickname '#:sdl '#:cl-stack-sdl3.ffi))
 
+(defmacro deftest-gl (name &body body)
+  "DEFTEST of a case that needs OpenGL ES or Vulkan, which macOS does not have."
+  `(deftest ,name
+     (if (metal-platform-p)
+         (skip "macOS has no OpenGL ES and no Vulkan")
+         (progn ,@body))))
+
 (defun resolve (name)
   "The resolver the tests give to cl-stack-impeller: the GL function NAME of
 the current context, through SDL."
@@ -69,6 +76,8 @@ an error and the test fails: never a skip, and no other profile is tried."
         (sdl3:open-sdl3 :subsystems '(:video :events))
         (unwind-protect
              (progn
+               ;; As a host on Linux does it: EGL under X11 too, where SDL would take GLX.
+               (when (uiop:os-unix-p) (sdl:sdl-set-hint "SDL_VIDEO_FORCE_EGL" "1"))
                (sdl:sdl-gl-reset-attributes)
                (unless (and (sdl:sdl-gl-set-attribute sdl:+sdl-gl-context-profile-mask+
                                                       sdl:+sdl-gl-context-profile-es+)

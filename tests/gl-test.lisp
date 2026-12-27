@@ -6,7 +6,7 @@
 ;;; thread that runs it. These tests are never skipped: a window or a context
 ;;; that cannot be made fails them.
 
-(deftest an-opengl-es-context-from-a-lisp-resolver
+(deftest-gl an-opengl-es-context-from-a-lisp-resolver
   (call-with-gl-window
    64 48
    (lambda (window)
@@ -49,7 +49,7 @@
              "NIL from the resolver is the null pointer"))
        (ok (= +gl-no-error+ (gl-error)) "no GL error is left")))))
 
-(deftest the-owned-framebuffer
+(deftest-gl the-owned-framebuffer
   (call-with-gl-window
    64 48
    (lambda (window)
@@ -136,7 +136,7 @@
              "the GL framebuffer object is gone")
          (ok (= +gl-no-error+ (gl-error))))))))
 
-(deftest one-set-of-names-draws-on-opengl-es-too
+(deftest-gl one-set-of-names-draws-on-opengl-es-too
   (let ((boxes '((0 0 37 23 (255 255 255 255)) (3 2 10 5 (255 0 102 255)) (30 20 7 3 (0 51 204 255)))))
     (call-with-gl-window
      37 23
@@ -156,7 +156,7 @@
            (ok (= +gl-no-error+ (gl-error)))))
        (ok (null (live-framebuffers)) "nothing is left when the context is released")))))
 
-(deftest a-framebuffer-that-cannot-be-made-is-a-call-error
+(deftest-gl a-framebuffer-that-cannot-be-made-is-a-call-error
   (call-with-gl-window
    64 48
    (lambda (window)

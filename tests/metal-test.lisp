@@ -168,6 +168,24 @@
       (ok (eql 0 early) (format nil "~D of ~D pictures were read before they were finished" early frames))
       (ok (eql 0 repeated) "every picture differs from the one before"))))
 
+(deftest two-metal-targets-keep-their-own-pictures
+  (on-metal
+    (impeller:with-impeller-context (context :metal)
+      (let ((one (impeller:make-framebuffer :metal 20 10))
+            (other (impeller:make-framebuffer :metal 20 10)))
+        (unwind-protect
+             (with-boxes (red '((0 0 20 10 (255 0 0 255))))
+               (with-boxes (blue '((0 0 20 10 (0 0 255 255))))
+                 (impeller:draw-display-list context one red)
+                 (impeller:draw-display-list context other blue)
+                 ;; One that is drawn twice before it is read has the second picture.
+                 (impeller:draw-display-list context other red)
+                 (impeller:draw-display-list context other blue)
+                 (ok (equal '(255 0 0 255) (pixel (impeller:read-framebuffer one) 5 5)))
+                 (ok (equal '(0 0 255 255) (pixel (impeller:read-framebuffer other) 5 5)))))
+          (impeller:destroy-framebuffer one)
+          (impeller:destroy-framebuffer other))))))
+
 (deftest a-thousand-metal-frames-leak-nothing
   (on-metal
     (let ((device (system-device)) (wrong 0))
@@ -221,18 +239,12 @@
 
 (deftest a-layer-without-a-drawable-is-told-and-not-waited-for-forever
   (on-metal
-    (impeller:with-impeller-context (context :metal)
-      (call-with-layer
-       32 32
-       (lambda (layer)
-         (with-boxes (display-list '((0 0 32 32 (1 2 3 255))))
-           (let ((held (loop repeat (msg layer "maximumDrawableCount" :uint64)
-                             collect (msg (msg layer "nextDrawable" :pointer) "retain" :pointer))))
-             (ok (notany #'cffi:null-pointer-p held) "every drawable of the layer is held")
-             (ok (cffi:null-pointer-p (msg layer "nextDrawable" :pointer)) "and the layer gives no other")
-             (let ((start (get-internal-real-time)))
-               (ok (eq nil (impeller:draw-display-list context layer display-list :width 32 :height 32))
-                   "none is left: NIL")
-               (ok (< (milliseconds-since start) 5000)
-                   (format nil "after ~D ms" (milliseconds-since start))))
-             (dolist (drawable held) (msg drawable "release" :void)))))))))
+    (let ((layer (drained-layer)))
+      (msg layer "setAllowsNextDrawableTimeout:" :uint8 0 :void)
+      (impeller:with-impeller-context (context :metal)
+        (with-boxes (display-list '((0 0 32 32 (1 2 3 255))))
+          (ok (eq nil (impeller:draw-display-list context layer display-list :width 32 :height 32))
+              "no drawable: NIL")
+          (ok (eql 1 (msg layer "allowsNextDrawableTimeout" :uint8))
+              "and the system's wait for one has its limit of a second, whatever the host had set")))
+      (msg layer "release" :void))))

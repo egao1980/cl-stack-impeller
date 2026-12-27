@@ -5,19 +5,20 @@
 ;;; method: right on arm64, the only Mac this package has a library for. The file compiles
 ;;; everywhere and looks its functions up when it runs.
 ;;;
-;;; A target to read back is a CAMetalLayer that belongs to no window. Impeller takes the
-;;; layer's drawable as a surface and draws with a command queue of its own that cannot be
-;;; asked when it is done. READ-FRAMEBUFFER therefore waits twice: IOSurfaceLock on the
-;;; drawable's memory, then a copy by a queue of ours, whose end can be waited for.
-;;; probe/metal-probe.lisp and the test A-METAL-PICTURE-IS-FINISHED-WHEN-IT-IS-READ
-;;; measure it.
+;;; A target to read back is a CAMetalLayer that belongs to no window. Impeller draws on the
+;;; layer's drawable with a command queue of its own, and its C interface cannot be asked
+;;; when the drawing is done. Waiting from outside is not enough: with IOSurfaceLock on the
+;;; drawable's memory and then a copy by another queue, a few pictures in a thousand were
+;;; read before they were drawn (README, "Metal"; probe/metal-probe.lisp). So Impeller's
+;;; own queue makes the copy: before it presents a drawable that conforms to the protocol
+;;; FlutterMetalDrawable, Impeller hands it the command buffer that will present it. The
+;;; drawables here get that protocol, and add the copy to that command buffer, whose end
+;;; can be waited for.
 
 (defconstant +metal-bgra8+ 80 "MTLPixelFormatBGRA8Unorm, the format of a layer.")
 (defconstant +metal-command-completed+ 4 "MTLCommandBufferStatusCompleted.")
 (defconstant +largest-metal-target+ 16384
   "The widest and highest 2D texture of every Mac GPU. Metal ends the process on a larger one.")
-(defconstant +iosurface-lock-read-only+ 1)
-
 (defun metal-platform-p () (uiop:os-macosx-p))
 
 (defun require-metal ()
@@ -120,14 +121,14 @@ What the layer has already is not set again: setting makes it start with new dra
     ;; A CGSize is two doubles, which arm64 passes as two double arguments.
     (send layer "setDrawableSize:" :double (float width 1d0) :double (float height 1d0) :void)))
 
-(defun draw-on-drawable (context drawable display-list present)
-  "Draw DISPLAY-LIST with CONTEXT on DRAWABLE, and PRESENT it when true."
+(defun draw-on-drawable (context drawable display-list)
+  "Draw DISPLAY-LIST with CONTEXT on DRAWABLE, and present it."
   (with-impeller-handles
       ((surface :surface (cl-stack-impeller.ffi:impeller-surface-create-wrapped-metal-drawable-new
                           context drawable)))
     (unless (cl-stack-impeller.ffi:impeller-surface-draw-display-list surface display-list)
       (error 'impeller-call-error :function "ImpellerSurfaceDrawDisplayList"))
-    (when (and present (not (cl-stack-impeller.ffi:impeller-surface-present surface)))
+    (unless (cl-stack-impeller.ffi:impeller-surface-present surface)
       (error 'impeller-call-error :function "ImpellerSurfacePresent"))))
 
 (defun draw-to-metal-layer (context layer display-list width height)
@@ -139,19 +140,17 @@ layer had no drawable."
     (prepare-layer layer width height)
     (let ((drawable (send layer "nextDrawable" :pointer)))
       (unless (cffi:null-pointer-p drawable)
-        (draw-on-drawable context drawable display-list t)
+        (draw-on-drawable context drawable display-list)
         t))))
 
 ;;; --- the target to read back ---
 
 (defstruct (metal-framebuffer
             (:include framebuffer)
-            (:constructor %make-metal-framebuffer
-                (width height queue layer buffer copy stride objects))
+            (:constructor %make-metal-framebuffer (width height layer buffer copy stride objects))
             (:copier nil)
             (:predicate nil))
-  "A CAMetalLayer of no window, and shared memory its drawable is copied to when it is read."
-  (queue nil :read-only t)
+  "A CAMetalLayer of no window, and shared memory each of its drawables is copied to."
   (layer nil :read-only t)
   (buffer nil :read-only t)
   ;; A texture whose memory is BUFFER, STRIDE octets a row.
@@ -159,8 +158,10 @@ layer had no drawable."
   (stride 0 :type (unsigned-byte 32) :read-only t)
   ;; What DESTROY-FRAMEBUFFER releases, the last made first.
   (objects '() :type list)
-  ;; The drawable that holds the picture, retained; NIL before the first drawing.
-  (drawable nil))
+  ;; The picture: the drawable it is on and the command buffer that copies it, both
+  ;; retained; NIL before the first drawing.
+  (drawable nil)
+  (commands nil))
 
 (defun make-metal-framebuffer (width height)
   "A METAL-FRAMEBUFFER of WIDTH by HEIGHT pixels."
@@ -178,7 +179,6 @@ layer had no drawable."
       (with-metal-calls
         (unwind-protect
              (let* ((device (own "MTLCreateSystemDefaultDevice" (new-metal-device)))
-                    (queue (own "-[MTLDevice newCommandQueue]" (send device "newCommandQueue" :pointer)))
                     (layer (own "-[CAMetalLayer init]"
                                 (send (send (objc-class "CAMetalLayer") "alloc" :pointer) "init" :pointer)))
                     ;; Options 0: shared by CPU and GPU.
@@ -200,50 +200,101 @@ layer had no drawable."
                (unwind-protect (prepare-layer layer width height)
                  (send (objc-class "CATransaction") "commit" :void))
                (setf made t)
-               (%make-metal-framebuffer width height queue layer buffer copy stride objects))
+               (%make-metal-framebuffer width height layer buffer copy stride objects))
           (unless made
             (dolist (object objects) (send object "release" :void))))))))
 
-(defun drop-drawable (framebuffer)
-  "Give the drawable of FRAMEBUFFER back to its layer."
-  (let ((drawable (metal-framebuffer-drawable framebuffer)))
-    (when drawable
-      (setf (metal-framebuffer-drawable framebuffer) nil)
+(defun await-copy (framebuffer)
+  "Wait until the picture of FRAMEBUFFER is drawn and copied to its buffer."
+  (let ((commands (metal-framebuffer-commands framebuffer)))
+    (send commands "waitUntilCompleted" :void)
+    (unless (= +metal-command-completed+ (send commands "status" :uint64))
+      (error 'impeller-call-error :function "-[MTLCommandBuffer waitUntilCompleted]"))))
+
+(defun forget-picture (framebuffer)
+  "Let go of the picture of FRAMEBUFFER, once no command of Impeller's queue needs it."
+  (let ((commands (shiftf (metal-framebuffer-commands framebuffer) nil))
+        (drawable (shiftf (metal-framebuffer-drawable framebuffer) nil)))
+    (when commands
+      (send commands "waitUntilCompleted" :void)
+      (send commands "release" :void)
       (send drawable "release" :void))))
+
+(defvar *copy-to* nil
+  "The METAL-FRAMEBUFFER that is being drawn to, or NIL.")
+
+(defvar *copy-error* nil
+  "The error the running COPY-WHEN-PRESENTED signalled, or NIL.")
+
+(defun add-copy (framebuffer drawable commands)
+  "Add to COMMANDS, a command buffer of Impeller's queue, the copy of DRAWABLE to the
+buffer of FRAMEBUFFER. Metal runs it after the drawing, which writes the same texture."
+  (let ((encoder (send commands "blitCommandEncoder" :pointer)))
+    (send encoder "copyFromTexture:toTexture:"
+          :pointer (send drawable "texture" :pointer)
+          :pointer (metal-framebuffer-copy framebuffer) :void)
+    (send encoder "endEncoding" :void)
+    (setf (metal-framebuffer-commands framebuffer) (send commands "retain" :pointer)
+          (metal-framebuffer-drawable framebuffer) (send drawable "retain" :pointer))))
+
+;; -[FlutterMetalDrawable flutterPrepareForPresent:]. Impeller calls it inside
+;; ImpellerSurfacePresent, on the thread of that call; it must not unwind.
+(cffi:defcallback copy-when-presented :void
+    ((drawable :pointer) (selector :pointer) (commands :pointer))
+  (declare (ignore selector))
+  (when *copy-to*
+    (handler-case (add-copy *copy-to* drawable commands)
+      (error (condition) (setf *copy-error* condition))))
+  (values))
 
 (defmethod draw-to-framebuffer (context (framebuffer metal-framebuffer) display-list)
   (with-metal-calls
-    (drop-drawable framebuffer)
-    (let ((drawable (send (metal-framebuffer-layer framebuffer) "nextDrawable" :pointer)))
+    (forget-picture framebuffer)
+    (let ((drawable (send (metal-framebuffer-layer framebuffer) "nextDrawable" :pointer))
+          (*copy-to* framebuffer)
+          (*copy-error* nil))
       (when (cffi:null-pointer-p drawable)
         (error 'impeller-call-error :function "-[CAMetalLayer nextDrawable]"))
-      ;; Not presented: nobody looks at the layer, and the drawable is kept to be read.
-      (draw-on-drawable context drawable display-list nil)
-      (setf (metal-framebuffer-drawable framebuffer) (send drawable "retain" :pointer)))))
+      (copy-on-present drawable)
+      (draw-on-drawable context drawable display-list)
+      (when *copy-error* (error *copy-error*))
+      ;; Another library than the pinned one may not hand out its commands.
+      (unless (metal-framebuffer-commands framebuffer)
+        (error 'impeller-call-error :function "flutterPrepareForPresent:")))))
 
-(defun await-drawable (texture)
-  "Wait until the GPU has written what was drawn on TEXTURE, a drawable's."
-  (let ((surface (send texture "iosurface" :pointer)))
-    (unless (cffi:null-pointer-p surface)
-      (unless (zerop (native "IOSurfaceLock" :pointer surface :uint32 +iosurface-lock-read-only+
-                             :pointer (cffi:null-pointer) :int))
-        (error 'impeller-call-error :function "IOSurfaceLock"))
-      (native "IOSurfaceUnlock" :pointer surface :uint32 +iosurface-lock-read-only+
-              :pointer (cffi:null-pointer) :int))))
+(defun copying-class (name superclass)
+  "The Objective-C class NAME, a subclass of the drawable class SUPERCLASS that conforms to
+FlutterMetalDrawable and whose method flutterPrepareForPresent: is COPY-WHEN-PRESENTED."
+  (flet ((find-it () (native "objc_lookUpClass" :string name :pointer)))
+    (let ((class (find-it)))
+      (when (cffi:null-pointer-p class)
+        (let ((protocol (native "objc_getProtocol" :string "FlutterMetalDrawable" :pointer))
+              (new (native "objc_allocateClassPair" :pointer superclass :string name :size 0 :pointer)))
+          (when (cffi:null-pointer-p protocol)
+            (error 'impeller-call-error :function "FlutterMetalDrawable"))
+          ;; Null when another thread has just made it.
+          (unless (cffi:null-pointer-p new)
+            (native "class_addProtocol" :pointer new :pointer protocol :uint8)
+            (native "class_addMethod" :pointer new
+                                      :pointer (native "sel_registerName" :string "flutterPrepareForPresent:" :pointer)
+                                      :pointer (cffi:callback copy-when-presented) :string "v@:@" :uint8)
+            (native "objc_registerClassPair" :pointer new :void))
+          (setf class (find-it))))
+      (if (cffi:null-pointer-p class)
+          (error 'impeller-call-error :function "objc_allocateClassPair")
+          class))))
 
-(defun copy-drawable (framebuffer)
-  "Copy the drawable of FRAMEBUFFER to its buffer, and wait for the copy."
-  (let ((texture (send (metal-framebuffer-drawable framebuffer) "texture" :pointer)))
-    (await-drawable texture)
-    (let* ((commands (send (metal-framebuffer-queue framebuffer) "commandBuffer" :pointer))
-           (encoder (send commands "blitCommandEncoder" :pointer)))
-      (send encoder "copyFromTexture:toTexture:"
-            :pointer texture :pointer (metal-framebuffer-copy framebuffer) :void)
-      (send encoder "endEncoding" :void)
-      (send commands "commit" :void)
-      (send commands "waitUntilCompleted" :void)
-      (unless (= +metal-command-completed+ (send commands "status" :uint64))
-        (error 'impeller-call-error :function "-[MTLBlitCommandEncoder copyFromTexture:toTexture:]")))))
+(defun copy-on-present (drawable)
+  "Make this one DRAWABLE an instance of the copying subclass of its class, as key-value
+observing does with an object it observes. Every other drawable of the process stays as
+it is."
+  (let ((prefix "ClStackImpeller_")
+        (name (native "object_getClassName" :pointer drawable :string)))
+    (unless (uiop:string-prefix-p prefix name)
+      (native "object_setClass" :pointer drawable
+                                :pointer (copying-class (concatenate 'string prefix name)
+                                                        (native "object_getClass" :pointer drawable :pointer))
+                                :pointer))))
 
 (defmethod framebuffer-pixels ((framebuffer metal-framebuffer))
   (let* ((width (framebuffer-width framebuffer))
@@ -254,9 +305,9 @@ layer had no drawable."
     (declare (type (signed-byte 32) width height)
              (type (unsigned-byte 32) stride)
              (type (simple-array (unsigned-byte 8) (* * *)) pixels))
-    (when (metal-framebuffer-drawable framebuffer)
+    (when (metal-framebuffer-commands framebuffer)
       (with-metal-calls
-        (copy-drawable framebuffer)
+        (await-copy framebuffer)
         (let ((memory (send (metal-framebuffer-buffer framebuffer) "contents" :pointer)))
           (declare (type cffi:foreign-pointer memory))
           (dotimes (row height)
@@ -281,6 +332,6 @@ layer had no drawable."
 
 (defmethod delete-framebuffer ((framebuffer metal-framebuffer))
   (with-metal-calls
-    (drop-drawable framebuffer)
+    (forget-picture framebuffer)
     (dolist (object (shiftf (metal-framebuffer-objects framebuffer) '()))
       (send object "release" :void))))

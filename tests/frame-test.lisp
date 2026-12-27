@@ -41,7 +41,7 @@ returned."
                             context framebuffer-name ffi:+impeller-pixel-format-rgba8888+ size)))
       (ffi:impeller-surface-draw-display-list surface display-list))))
 
-(deftest the-frame
+(deftest-gl the-frame
   (let ((start (get-internal-real-time)) (first-frame nil) (version nil))
     (call-with-gl-window
      +frame-width+ +frame-height+
@@ -116,7 +116,7 @@ returned."
   ;; The user data is vkGetInstanceProcAddr, as SDL found it.
   (cffi:foreign-funcall-pointer get-instance-proc-addr () :pointer instance :string name :pointer))
 
-(deftest a-vulkan-context-is-created-and-released
+(deftest-gl a-vulkan-context-is-created-and-released
   (impeller:call-with-impeller-float-traps
    (lambda ()
      (sdl3:open-sdl3 :subsystems '(:video :events))

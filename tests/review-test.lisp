@@ -47,7 +47,7 @@ and the compiled function."
 
 ;;; --- the framebuffer ---
 
-(deftest a-destroyed-framebuffer-is-an-error
+(deftest-gl a-destroyed-framebuffer-is-an-error
   (call-with-gl-window
    64 48
    (lambda (window)
@@ -72,7 +72,7 @@ and the compiled function."
            "unbind-framebuffer binds the window's framebuffer, destroyed or not")
        (ok (eq nil (impeller:destroy-framebuffer framebuffer)))))))
 
-(deftest a-framebuffer-is-read-whatever-the-pack-state
+(deftest-gl a-framebuffer-is-read-whatever-the-pack-state
   (call-with-gl-window
    64 48
    (lambda (window)
@@ -105,7 +105,7 @@ and the compiled function."
        (ok (= +gl-no-error+ (gl-error)) "no GL error is left")
        (impeller:destroy-framebuffer framebuffer)))))
 
-(deftest a-read-that-fails-is-a-call-error
+(deftest-gl a-read-that-fails-is-a-call-error
   (call-with-gl-window
    64 48
    (lambda (window)

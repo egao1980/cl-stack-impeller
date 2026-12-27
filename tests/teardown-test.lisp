@@ -47,7 +47,7 @@ the GL context, the window and SDL of the last are gone."
               (impeller:with-opengl-es-context (context #'resolve)
                 (draw-layer context))))))
 
-(deftest a-context-leaves-no-framebuffer-of-its-own
+(deftest-gl a-context-leaves-no-framebuffer-of-its-own
   (call-with-gl-window
    +frame-width+ +frame-height+
    (lambda (window)
@@ -76,7 +76,7 @@ the GL context, the window and SDL of the last are gone."
       (setf (cffi:mem-ref name :unsigned-int) live)
       (gl "glDeleteFramebuffers" :int 1 :pointer name :void))))
 
-(deftest a-context-is-cleaned-up-after-a-non-local-exit
+(deftest-gl a-context-is-cleaned-up-after-a-non-local-exit
   (call-with-gl-window
    +frame-width+ +frame-height+
    (lambda (window)
@@ -88,7 +88,7 @@ the GL context, the window and SDL of the last are gone."
      (ok (null (live-framebuffers)))
      (delete-every-framebuffer))))
 
-(deftest leftover-framebuffers-are-deleted-by-name
+(deftest-gl leftover-framebuffers-are-deleted-by-name
   (call-with-gl-window
    +frame-width+ +frame-height+
    (lambda (window)
@@ -125,7 +125,7 @@ the GL context, the window and SDL of the last are gone."
        (finish-output)
        (uiop:quit 0))))
 
-(deftest a-session-that-ends-on-a-layer-does-not-end-the-process
+(deftest-gl a-session-that-ends-on-a-layer-does-not-end-the-process
   (uiop:with-temporary-file (:stream stream :pathname script :type "lisp" :direction :output)
     (with-standard-io-syntax
       (format stream "(require :asdf)~%")

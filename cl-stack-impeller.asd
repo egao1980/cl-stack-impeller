@@ -76,7 +76,8 @@
                (:file "gl-test")
                (:file "frame-test")
                (:file "teardown-test")
-               (:file "review-test"))
+               (:file "review-test")
+               (:file "metal-window-test"))
   :perform (test-op (o c)
                     ;; One package holds the headless tests too: this runs all of them, once.
                     (unless (symbol-call :rove :run c)
