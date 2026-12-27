@@ -1,5 +1,5 @@
 (defsystem "cl-stack-impeller"
-  :version "1.4.0.2"
+  :version "1.4.0.3"
   :description "CFFI binding and native overlays for Impeller, Flutter's 2D renderer, through its standalone C interface"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -20,6 +20,8 @@
                (:file "handles")
                (:file "context")
                (:file "framebuffer")
+               (:file "metal")
+               (:file "graphics")
                (:file "drawing"))
   :in-order-to
   ((test-op (test-op "cl-stack-impeller/tests")))
@@ -76,8 +78,8 @@
                (:file "teardown-test")
                (:file "review-test"))
   :perform (test-op (o c)
-                    (unless (symbol-call :rove :run '("cl-stack-impeller/headless-tests"
-                                                      "cl-stack-impeller/tests"))
+                    ;; One package holds the headless tests too: this runs all of them, once.
+                    (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))
 
 ;; What was measured of Metal before it was relied on (README, "Metal"): macOS only, by hand.
