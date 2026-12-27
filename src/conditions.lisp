@@ -69,3 +69,11 @@
   (:report (lambda (condition stream)
              (format stream "~S is destroyed: it cannot be bound or read."
                      (impeller-framebuffer-destroyed-framebuffer condition)))))
+
+(define-condition impeller-metal-unavailable (impeller-error)
+  ((platform :initarg :platform :reader impeller-metal-unavailable-platform
+             :documentation "The overlay pair of this image, such as \"linux-amd64\"."))
+  (:documentation "Metal was asked for where there is none: it is part of macOS. Nothing was called. There is no restart: a context or a target of the other interface needs a resolver only the caller has.")
+  (:report (lambda (condition stream)
+             (format stream "Impeller draws through Metal on macOS only, and this is ~A: make an OpenGL ES context."
+                     (impeller-metal-unavailable-platform condition)))))

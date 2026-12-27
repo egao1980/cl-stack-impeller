@@ -1,8 +1,9 @@
 (in-package #:cl-stack-impeller)
 
-;;; A framebuffer the caller owns, for Impeller to draw into and Lisp to read back.
-;;; Its GL functions are resolved together, before any GL object is made, and kept
-;;; with it.
+;;; A target the caller owns, for Impeller to draw into and Lisp to read back: what both
+;;; graphics interfaces share, and the one of OpenGL ES, a framebuffer object. Its GL
+;;; functions are resolved together, before any GL object is made, and kept with it. The
+;;; one of Metal is in "metal"; MAKE-FRAMEBUFFER, which makes either, in "graphics".
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
   (defparameter *gl-functions*
@@ -41,21 +42,45 @@
 GL_PACK_SKIP_ROWS, GL_PACK_SKIP_PIXELS), each with its default. With the defaults
 and no pack buffer, glReadPixels writes rows of whole RGBA pixels with no gaps.")
 
-(defstruct (framebuffer (:constructor %make-framebuffer (name width height texture renderbuffer functions))
-                        (:copier nil)
-                        (:predicate nil))
-  "An RGBA8 texture and a depth and stencil renderbuffer in a GL framebuffer object."
-  (name 0 :type (unsigned-byte 32) :read-only t)
+(defstruct (framebuffer (:constructor nil) (:copier nil))
+  "A picture of WIDTH by HEIGHT pixels to draw into and to read back."
+  ;; The GL framebuffer object's; Metal has none.
+  (name nil :type (or null (unsigned-byte 32)) :read-only t)
   (width 0 :type (signed-byte 32) :read-only t)
   (height 0 :type (signed-byte 32) :read-only t)
+  (live-p t))
+
+(defgeneric draw-to-framebuffer (context framebuffer display-list)
+  (:documentation "Draw DISPLAY-LIST with CONTEXT into the live FRAMEBUFFER."))
+
+(defgeneric framebuffer-pixels (framebuffer)
+  (:documentation "READ-FRAMEBUFFER of a live FRAMEBUFFER."))
+
+(defgeneric delete-framebuffer (framebuffer)
+  (:documentation "Release what the graphics interface holds for FRAMEBUFFER."))
+
+(defgeneric bind-framebuffer (framebuffer)
+  (:documentation "Bind FRAMEBUFFER to GL_FRAMEBUFFER. A destroyed one is
+IMPELLER-FRAMEBUFFER-DESTROYED. One of Metal, which has nothing to bind, is
+IMPELLER-CALL-ERROR: DRAW-DISPLAY-LIST draws into either."))
+
+(defgeneric unbind-framebuffer (framebuffer)
+  (:documentation "Bind framebuffer 0, the window's, to GL_FRAMEBUFFER. FRAMEBUFFER, which only
+lends its GL functions, may be destroyed. For one of Metal there is nothing to do."))
+
+(defstruct (gl-framebuffer
+            (:include framebuffer)
+            (:constructor %make-gl-framebuffer (name width height texture renderbuffer functions))
+            (:copier nil)
+            (:predicate nil))
+  "An RGBA8 texture and a depth and stencil renderbuffer in a GL framebuffer object."
   (texture 0 :type (unsigned-byte 32) :read-only t)
   (renderbuffer 0 :type (unsigned-byte 32) :read-only t)
-  (functions #() :type simple-vector :read-only t)
-  (live-p t))
+  (functions #() :type simple-vector :read-only t))
 
 (defmethod print-object ((framebuffer framebuffer) stream)
   (print-unreadable-object (framebuffer stream :type t)
-    (format stream "~D ~Dx~D~:[ destroyed~;~]"
+    (format stream "~@[~D ~]~Dx~D~:[ destroyed~;~]"
             (framebuffer-name framebuffer)
             (framebuffer-width framebuffer)
             (framebuffer-height framebuffer)
@@ -87,14 +112,10 @@ others is an error when the macro is expanded."
     (setf (cffi:mem-ref object :unsigned-int) renderbuffer)
     (gl functions "glDeleteRenderbuffers" :int 1 :pointer object :void)))
 
-(defun make-framebuffer (resolver width height)
-  "A FRAMEBUFFER of WIDTH by HEIGHT pixels on the current OpenGL ES 3 context, left
-bound to GL_FRAMEBUFFER; texture 0 and renderbuffer 0 are bound afterwards.
-RESOLVER is as for MAKE-OPENGL-ES-CONTEXT and is not called again later. A GL
-function it does not have is IMPELLER-CALL-ERROR before any GL object is made; so is
-an incomplete framebuffer (glCheckFramebufferStatus), whose objects are deleted."
-  (check-type width (integer 1 #x7FFFFFFF))
-  (check-type height (integer 1 #x7FFFFFFF))
+(defun make-gl-framebuffer (resolver width height)
+  "MAKE-FRAMEBUFFER on OpenGL ES. A GL function RESOLVER does not have is
+IMPELLER-CALL-ERROR before any GL object is made; so is an incomplete framebuffer
+(glCheckFramebufferStatus), whose objects are deleted."
   (let ((functions (resolve-gl-functions resolver)))
     (with-impeller-float-traps
       (cffi:with-foreign-objects ((name :unsigned-int) (texture :unsigned-int)
@@ -135,7 +156,7 @@ an incomplete framebuffer (glCheckFramebufferStatus), whose objects are deleted.
                          :unsigned-int))
             (delete-objects functions name texture renderbuffer)
             (error 'impeller-call-error :function "glCheckFramebufferStatus"))
-          (%make-framebuffer name width height texture renderbuffer functions))))))
+          (%make-gl-framebuffer name width height texture renderbuffer functions))))))
 
 (defun check-live (framebuffer)
   "Signal IMPELLER-FRAMEBUFFER-DESTROYED when FRAMEBUFFER is destroyed. OpenGL ES
@@ -143,19 +164,16 @@ would make a new, empty object of the old name when it is bound."
   (unless (framebuffer-live-p framebuffer)
     (error 'impeller-framebuffer-destroyed :framebuffer framebuffer)))
 
-(defun bind-framebuffer (framebuffer)
-  "Bind FRAMEBUFFER to GL_FRAMEBUFFER. A destroyed one is IMPELLER-FRAMEBUFFER-DESTROYED."
+(defmethod bind-framebuffer ((framebuffer gl-framebuffer))
   (check-live framebuffer)
   (with-impeller-float-traps
-    (gl (framebuffer-functions framebuffer) "glBindFramebuffer"
+    (gl (gl-framebuffer-functions framebuffer) "glBindFramebuffer"
         :unsigned-int +gl-framebuffer+ :unsigned-int (framebuffer-name framebuffer) :void))
   (values))
 
-(defun unbind-framebuffer (framebuffer)
-  "Bind framebuffer 0, the window's, to GL_FRAMEBUFFER. FRAMEBUFFER, which only lends
-its GL functions, may be destroyed."
+(defmethod unbind-framebuffer ((framebuffer gl-framebuffer))
   (with-impeller-float-traps
-    (gl (framebuffer-functions framebuffer) "glBindFramebuffer"
+    (gl (gl-framebuffer-functions framebuffer) "glBindFramebuffer"
         :unsigned-int +gl-framebuffer+ :unsigned-int 0 :void))
   (values))
 
@@ -192,14 +210,18 @@ what was set."
         (bind buffer)))))
 
 (defun read-framebuffer (framebuffer)
-  "The pixels of FRAMEBUFFER, which is left bound: a fresh array of octets of the
-dimensions (HEIGHT WIDTH 4), row 0 the top of the picture, channels red, green, blue,
-alpha. The pixel-pack state of the GL context does not matter and is kept. A read
-that GL refuses is IMPELLER-CALL-ERROR (glReadPixels); to tell, the function takes
-the errors earlier GL calls left for glGetError. A destroyed FRAMEBUFFER is
-IMPELLER-FRAMEBUFFER-DESTROYED."
+  "The pixels of FRAMEBUFFER: a fresh array of octets of the dimensions (HEIGHT WIDTH 4),
+row 0 the top of the picture, channels red, green, blue, alpha. It waits until what was
+drawn is finished. A destroyed FRAMEBUFFER is IMPELLER-FRAMEBUFFER-DESTROYED.
+Of OpenGL ES: FRAMEBUFFER is left bound. The pixel-pack state of the GL context does not
+matter and is kept. A read that GL refuses is IMPELLER-CALL-ERROR (glReadPixels); to tell,
+the function takes the errors earlier GL calls left for glGetError.
+Of Metal: transparent before the first drawing."
   (check-live framebuffer)
-  (let* ((functions (framebuffer-functions framebuffer))
+  (framebuffer-pixels framebuffer))
+
+(defmethod framebuffer-pixels ((framebuffer gl-framebuffer))
+  (let* ((functions (gl-framebuffer-functions framebuffer))
          (width (framebuffer-width framebuffer))
          (height (framebuffer-height framebuffer))
          (stride (* 4 width))
@@ -227,16 +249,19 @@ IMPELLER-FRAMEBUFFER-DESTROYED."
           (setf (row-major-aref pixels (+ to offset)) (aref rows (+ from offset))))))))
 
 (defun destroy-framebuffer (framebuffer)
-  "Delete the GL objects of FRAMEBUFFER, while the GL context that made it is
+  "Delete what FRAMEBUFFER holds, for OpenGL ES while the GL context that made it is
 current: T. NIL when it is destroyed already."
   (when (framebuffer-live-p framebuffer)
     (setf (framebuffer-live-p framebuffer) nil)
-    (with-impeller-float-traps
-      (delete-objects (framebuffer-functions framebuffer)
-                      (framebuffer-name framebuffer)
-                      (framebuffer-texture framebuffer)
-                      (framebuffer-renderbuffer framebuffer)))
+    (delete-framebuffer framebuffer)
     t))
+
+(defmethod delete-framebuffer ((framebuffer gl-framebuffer))
+  (with-impeller-float-traps
+    (delete-objects (gl-framebuffer-functions framebuffer)
+                    (framebuffer-name framebuffer)
+                    (gl-framebuffer-texture framebuffer)
+                    (gl-framebuffer-renderbuffer framebuffer))))
 
 (defconstant +highest-framebuffer-name+ 4096
   "How far the framebuffer names are searched. GL cannot be asked for the names in use; a

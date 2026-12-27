@@ -47,7 +47,7 @@ and the compiled function."
 
 ;;; --- the framebuffer ---
 
-(deftest a-destroyed-framebuffer-is-an-error
+(deftest-gl a-destroyed-framebuffer-is-an-error
   (call-with-gl-window
    64 48
    (lambda (window)
@@ -72,7 +72,7 @@ and the compiled function."
            "unbind-framebuffer binds the window's framebuffer, destroyed or not")
        (ok (eq nil (impeller:destroy-framebuffer framebuffer)))))))
 
-(deftest a-framebuffer-is-read-whatever-the-pack-state
+(deftest-gl a-framebuffer-is-read-whatever-the-pack-state
   (call-with-gl-window
    64 48
    (lambda (window)
@@ -105,7 +105,7 @@ and the compiled function."
        (ok (= +gl-no-error+ (gl-error)) "no GL error is left")
        (impeller:destroy-framebuffer framebuffer)))))
 
-(deftest a-read-that-fails-is-a-call-error
+(deftest-gl a-read-that-fails-is-a-call-error
   (call-with-gl-window
    64 48
    (lambda (window)
@@ -161,14 +161,22 @@ and the compiled function."
     (ok (equal '() (warnings '((declare (ignore b))))) "a variable only a later form uses is used")
     (ok (warnings '()) "one that nothing uses is a warning, as in let*")))
 
+(defun processor-traps-p ()
+  "Whether a division by zero signals here. Many arm64 server processors have no float traps:
+their enable bits read as zero whatever is written."
+  (handler-case (progn (setf *sink* (/ 1d0 *zero*)) nil)
+    (division-by-zero () t)))
+
 (deftest the-caller-masks-the-forms-of-with-impeller-handles
   (flet ((run ()
            (impeller:with-impeller-handles
                ((paint :paint (progn (setf *sink* (/ 1d0 *zero*))
-                                     (impeller:with-impeller-float-traps
-                                       (ffi:impeller-paint-new)))))
+                                (impeller:with-impeller-float-traps
+                                  (ffi:impeller-paint-new)))))
              (cffi:pointerp paint))))
-    (ok (signals (run) 'division-by-zero) "the macro masks no traps around a form")
+    (if (processor-traps-p)
+        (ok (signals (run) 'division-by-zero) "the macro masks no traps around a form")
+        (skip "this processor has no float traps"))
     (ok (eq t (impeller:with-impeller-float-traps (run))) "with-impeller-float-traps around it does")))
 
 (deftest a-release-function-of-another-shape-stops-the-load

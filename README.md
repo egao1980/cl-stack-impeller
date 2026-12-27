@@ -9,7 +9,7 @@ and a CFFI binding generated from the header. It is the drawing layer under
 not call it: they use `ui-protocol`. It is for people who write or debug a UI
 backend.
 
-**Status:** Windows x86-64 with SBCL. The only overlay taken and published is `windows-amd64`; Linux and macOS are not built.
+**Status:** SBCL on Windows x86-64, Linux x86-64 and arm64 (OpenGL ES) and macOS arm64 (Metal). [What was run where](#what-was-run-where) says how far each is tested.
 
 The Lisp code is MIT. The bundled library is BSD 3-clause (the Flutter
 Authors) with third-party code compiled in (Skia, HarfBuzz, ICU, FreeType and
@@ -21,23 +21,28 @@ software are copyright The FreeType Project (www.freetype.org).
 | | |
 |--|--|
 | ASDF | `cl-stack-impeller` (and `cl-stack-impeller/generator`, a development tool) |
-| Version | `1.4.0.0`: Impeller interop 1.4.0 plus the package revision |
-| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-impeller:1.4.0.0` |
+| Version | `1.4.0.3`: Impeller interop 1.4.0 plus the package revision. Revision 3 adds the Linux and macOS overlays, [Metal](#metal) and one set of names for both graphics interfaces |
+| GHCR | `ghcr.io/egao1980/cl-systems/cl-stack-impeller:1.4.0.3` |
 | Tracks | [egao1980/cl-stack#1201](https://github.com/egao1980/cl-stack/issues/1201) (slice UI1) |
 | Upstream | Flutter 3.50.4, engine commit `9cd60c2018612c4602571f959abc20236181c996`, Impeller interop version 1.4.0, **prebuilt by Flutter's CI** |
 | Contract | [ui.md, "Self-drawn backend on Impeller (UI)"](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/ui.md#self-drawn-backend-on-impeller-ui) |
 
 ## Platforms
 
-| OS | Arch | State |
-|----|------|-------|
-| windows | amd64 | library staged by `scripts/fetch-impeller.ps1` |
-| linux, darwin | | later (slice UI6) |
+| Overlay | Library | Bytes | Draws with | Staged by |
+|---------|---------|------:|------------|-----------|
+| `windows-amd64` | `impeller.dll` | 6887424 | OpenGL ES | `scripts/fetch-impeller.ps1` |
+| `linux-amd64` | `libimpeller.so` | 8829536 | OpenGL ES | `scripts/fetch-impeller.sh` |
+| `linux-arm64` | `libimpeller.so` | 8384120 | OpenGL ES | `scripts/fetch-impeller.sh` |
+| `darwin-arm64` | `libimpeller.dylib` | 11722608 | Metal | `scripts/fetch-impeller.sh` |
+
+There is no overlay for a Mac with an Intel processor.
 
 ## What is fetched
 
 Impeller is not built here: a source build is the Flutter engine. The library
-is the engine CI's own artifact for one engine commit, taken byte for byte.
+is the engine CI's own artifact for one engine commit, taken byte for byte. The table is
+the Windows archive; `scripts/fetch-impeller.sh` holds the sizes and digests of the others.
 
 | | |
 |--|--|
@@ -120,10 +125,13 @@ resolver: a function of a GL function's name that returns its address.
 | `(check-impeller-version &optional expected)` | the library's version when it equals `expected` and the library is of the header's variant, else `impeller-version-mismatch` (restart `continue`) |
 | `(with-impeller-float-traps &body)`, `(call-with-impeller-float-traps thunk)` | run with `:invalid :divide-by-zero :overflow :inexact` masked |
 | `(with-impeller-handles ((variable type form)...) &body)` | binds handles in order, as `let*`, declarations included; releases each once on every way out, the last made first |
+| `(with-impeller-context (variable graphics) &body)`, `(make-impeller-context graphics)` | an Impeller context; see [One set of names](#one-set-of-names) |
+| `(draw-display-list context target display-list &key width height)` | draws, and presents a Metal layer; see there |
+| `(metal-device-name)`, `(with-metal-autorelease-pool &body)` | see [Metal](#metal) |
 | `(make-opengl-es-context resolver)` | an Impeller context on the current OpenGL ES context; the caller releases it |
 | `(with-opengl-es-context (variable resolver) &body)` | the same around a body: releases the context and deletes the framebuffers Impeller leaves behind, on every way out |
 | `(delete-leftover-framebuffers resolver &key keep)` | that deletion alone, for a context released by hand: every framebuffer of the GL context but the names in `keep`; how many |
-| `(make-framebuffer resolver width height)` | a `framebuffer` (RGBA8, depth 24, stencil 8), left bound; `framebuffer-name`, `framebuffer-width`, `framebuffer-height` read it |
+| `(make-framebuffer graphics width height)` | a `framebuffer`. With a resolver: RGBA8, depth 24, stencil 8, left bound; `framebuffer-name`, `framebuffer-width`, `framebuffer-height` read it |
 | `(bind-framebuffer fb)`, `(unbind-framebuffer fb)` | bind it, or framebuffer 0 (the window's). To bind a destroyed one is `impeller-framebuffer-destroyed` |
 | `(read-framebuffer fb)` | its pixels: a fresh octet array `(height width 4)`, row 0 the top, RGBA. A destroyed one is `impeller-framebuffer-destroyed` |
 | `(destroy-framebuffer fb)` | deletes its GL objects: T, or NIL when that is done already |
@@ -162,6 +170,64 @@ any GL call. Every condition is an `impeller-error`.
   want them.
 - One image holds one Impeller library: asking for a second, different file is an
   `impeller-error`.
+
+## One set of names
+
+GRAPHICS is what the caller draws with: a resolver function (OpenGL ES) or `:metal`. Code
+above needs to know it only where it makes its context and its targets.
+
+```lisp
+(cl-stack-impeller:with-impeller-context (context graphics)
+  (let ((target (cl-stack-impeller:make-framebuffer graphics 640 480)))
+    (cl-stack-impeller:draw-display-list context target display-list)
+    (prog1 (cl-stack-impeller:read-framebuffer target)   ; (480 640 4), RGBA, row 0 the top
+      (cl-stack-impeller:destroy-framebuffer target))))
+```
+
+The target of `draw-display-list` is one of
+
+- a `framebuffer`, of the size it was made with;
+- the name of an OpenGL ES framebuffer, 0 for the window's, with `:width` and `:height`;
+- a pointer to a `CAMetalLayer`, with `:width` and `:height` in pixels. The picture is
+  presented.
+
+It returns T, or NIL when the layer had no drawable: nothing was drawn, try again with the
+next frame. `with-impeller-context` cleans up after OpenGL ES as `with-opengl-es-context` does.
+
+## Metal
+
+macOS only. Elsewhere `:metal` is the error `impeller-metal-unavailable` (reader
+`impeller-metal-unavailable-platform`). The calls go to the Objective-C runtime through CFFI;
+no compiled Objective-C is shipped.
+
+- Impeller takes the system's default device. `(metal-device-name)` names it.
+- **A layer** is the caller's, for example the one SDL gives for its window. Before each
+  frame it gets what it lacks: the device, the pixel format BGRA8, `framebufferOnly` NO,
+  `allowsNextDrawableTimeout` YES and the size given. A layer that has no drawable free
+  makes the call wait up to the second the system allows, then it returns NIL.
+- **A framebuffer** is a `CAMetalLayer` of no window with memory to copy to, at most 16384
+  pixels wide and high. It has no `framebuffer-name`; `bind-framebuffer` on it is an
+  `impeller-call-error`. Before the first drawing it reads as transparent.
+- Every call here has an autorelease pool of its own. A loop that calls generated functions
+  itself puts `with-metal-autorelease-pool` around each frame. Elsewhere the macro only runs
+  its body.
+
+### How a picture is read back
+
+The C interface does not tell when the GPU has finished. Waiting from outside is not enough:
+
+| Way | Read too early |
+|-----|----------------|
+| no wait (control) | Apple M4: 15 of 40 heavy pictures |
+| `IOSurfaceLock` on the drawable, then a copy by another command queue | Apple M4: 0 of 40 heavy pictures, but 2 of 1000 small ones; hosted Mac: 1 of 40 heavy ones |
+| the copy in Impeller's own command buffer (used here) | 0 of 60 heavy and 0 of 1000 small ones on each |
+
+The third way uses a hook of the pinned library. Before Impeller presents a drawable that
+conforms to the protocol `FlutterMetalDrawable`, it sends it `flutterPrepareForPresent:` with
+the command buffer. A framebuffer's drawables are made instances of a subclass that adds the
+copy there; `read-framebuffer` waits for that command buffer. The hook is not part of
+`impeller.h`: a library without it gives an `impeller-call-error` on the first drawing, not
+a wrong picture. `cl-stack-impeller/metal-probe` measures the ways that did not do.
 
 ## Threading and release order
 
@@ -206,6 +272,10 @@ On 2026-12-25, Windows 11, NVIDIA GeForce RTX 3060, SBCL 2.6.11:
 .\scripts\fetch-impeller.ps1 -Vendor    # also refreshes vendor\impeller\
 ```
 
+```sh
+./scripts/fetch-impeller.sh             # → lib/<os>-<arch>/, Linux and macOS
+```
+
 ## Re-run the generator
 
 After a pin change, refresh `vendor/impeller/` with the script, then:
@@ -230,6 +300,23 @@ cl-repo.cmd test
 ```
 
 The GL, frame and Vulkan tests open a hidden SDL window, so they need a desktop
-session and a driver with an OpenGL ES profile and Vulkan. They are never skipped.
-`cl-stack-impeller/headless-tests` is the part without a window; CI runs it on Windows.
-The handle tests read a font file of the platform.
+session and a driver with an OpenGL ES profile. macOS, which has none, skips them; the
+Vulkan case also skips on a Linux without a Vulkan driver. `cl-stack-impeller/headless-tests` is the part without a window; the Metal tests
+are in it and skip elsewhere. The case that draws to the layer of a hidden SDL window on
+macOS runs only with `CL_STACK_UI_MAY_SHOW=1`. The handle tests read a font file of the
+platform.
+
+Linux and macOS: `gh workflow run platforms.yml -f system=... -f legs='["darwin-arm64"]'`.
+
+### What was run where
+
+On 2026-12-27, SBCL:
+
+| Platform | GPU or driver | Run |
+|----------|---------------|-----|
+| Windows 11 x86-64 | NVIDIA GeForce RTX 3060 | everything but Metal |
+| macOS arm64, two machines | Apple M4, Apple M2 | the headless tests, Metal included |
+| macOS arm64, hosted by GitHub | "Apple Paravirtual device" (a virtual GPU) | everything: the headless tests and the layer of a hidden SDL window |
+| Linux x86-64 and arm64, hosted, on X11 (EGL) and on Wayland | Mesa 25.2.8 llvmpipe, a software driver | everything but Metal and Vulkan |
+
+Not run: Linux on a hardware driver, Vulkan on Linux, a window that is shown.
