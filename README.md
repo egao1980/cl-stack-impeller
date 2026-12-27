@@ -127,6 +127,8 @@ resolver: a function of a GL function's name that returns its address.
 | `(bind-framebuffer fb)`, `(unbind-framebuffer fb)` | bind it, or framebuffer 0 (the window's). To bind a destroyed one is `impeller-framebuffer-destroyed` |
 | `(read-framebuffer fb)` | its pixels: a fresh octet array `(height width 4)`, row 0 the top, RGBA. A destroyed one is `impeller-framebuffer-destroyed` |
 | `(destroy-framebuffer fb)` | deletes its GL objects: T, or NIL when that is done already |
+| `(save-layer builder bounds &key paint backdrop)` | starts an offscreen layer. `bounds` (a pointer to an `ImpellerRect`) is required: NIL or NULL is `impeller-null-argument`, where the generated function would fault |
+| `(glyph-bounds glyph-info)` | the box of a glyph's cluster in its paragraph, four values: across, down, width, height |
 
 The type of a handle is a keyword, the C type without `Impeller`: `:paint`,
 `:display-list-builder`. A form that gives NULL signals `impeller-call-error`. Its
@@ -194,8 +196,8 @@ On 2026-12-25, Windows 11, NVIDIA GeForce RTX 3060, SBCL 2.6.11:
   read-back.
 - `ImpellerGlyphInfoGetGraphemeClusterBounds` of 1.4.0 fills its rect with the two
   origins exchanged: `x` holds the distance down and `y` the distance across
-  (`width` and `height` are right). The binding does not correct it. A test fails
-  when a new library changes it.
+  (`width` and `height` are right). `glyph-bounds` corrects it, the generated
+  function does not. A test fails when a new library changes it.
 
 ## Stage the native library locally
 
@@ -229,4 +231,5 @@ cl-repo.cmd test
 
 The GL, frame and Vulkan tests open a hidden SDL window, so they need a desktop
 session and a driver with an OpenGL ES profile and Vulkan. They are never skipped.
+`cl-stack-impeller/headless-tests` is the part without a window; CI runs it on Windows.
 The handle tests read a font file of the platform.

@@ -37,4 +37,9 @@
    #:read-framebuffer
    #:destroy-framebuffer
    #:with-opengl-es-context
-   #:delete-leftover-framebuffers))
+   #:delete-leftover-framebuffers
+   #:impeller-null-argument
+   #:impeller-null-argument-function
+   #:impeller-null-argument-parameter
+   #:save-layer
+   #:glyph-bounds))
