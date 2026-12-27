@@ -1,6 +1,6 @@
-# The tests that need no window, on Windows: the only platform with a library so
-# far. The GL, frame and Vulkan tests need a real driver: run `cl-repo test` on a
-# desktop for those.
+# The tests that need no window, on Windows; platforms.yml runs Linux and macOS. The
+# GL, frame and Vulkan tests need a real driver: run `cl-repo test` on a desktop for
+# those.
 name: test
 
 on:
