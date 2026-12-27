@@ -120,7 +120,8 @@
                            (texture (if (cffi:null-pointer-p drawable)
                                         (error "no drawable")
                                         (msg drawable "texture" :pointer))))
-                      (setf shared (zerop (msg texture "storageMode" :uint64)))
+                      ;; Managed (1) is what macOS says of a drawable on Apple's GPUs too, whose memory is one.
+                      (setf shared (<= (msg texture "storageMode" :uint64) 1))
                       (format t "~&texture: storage mode ~D, usage ~D, hazard tracking ~D, iosurface ~A, lock ~A~%"
                               (msg texture "storageMode" :uint64) (msg texture "usage" :uint64)
                               (msg texture "hazardTrackingMode" :uint64)

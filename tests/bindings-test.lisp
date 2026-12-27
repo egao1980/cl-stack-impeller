@@ -277,8 +277,8 @@
                                   (cffi:foreign-slot-pointer matrix '(:struct ffi:impeller-matrix) :m)
                                   :float index)))
             "ImpellerMatrix: translate 30 40 then scale 2 3, column-major")))
-    (ok (cffi:null-pointer-p (ffi:impeller-context-create-metal-new ffi:+impeller-version+))
-        "a constructor that fails gives a null pointer: the Windows library has no Metal")))
+    (ok (cffi:null-pointer-p (ffi:impeller-context-create-metal-new (1+ ffi:+impeller-version+)))
+        "a constructor that fails gives a null pointer: another version is refused")))
 
 (deftest committed-bindings-are-what-the-generator-writes
   (ok (uiop:pathname-equal (system-file "src/bindings.lisp") (gen:bindings-file)))

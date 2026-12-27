@@ -359,6 +359,15 @@ SETF and never bound: the callback is free to run on any thread.")
 (cffi:defcallback note-release :void ((tag :pointer))
   (push (cffi:pointer-address tag) *released*))
 
+(defun released (count)
+  "The tags of the font mappings released, newest first, once COUNT are there. On macOS
+CoreText lets go of a font's data a moment after its owner died, on a thread of its own:
+wait for it, two seconds at most."
+  (if (zerop count)
+      (when (uiop:os-macosx-p) (sleep 0.3))
+      (loop repeat 200 until (>= (length *released*) count) do (sleep 0.01)))
+  *released*)
+
 (defun font-candidates ()
   "Font files one of which every supported platform has."
   (let ((windows (uiop:ensure-directory-pathname (or (uiop:getenvp "WINDIR") "C:/Windows"))))

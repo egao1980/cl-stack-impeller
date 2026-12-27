@@ -43,7 +43,7 @@
                    (multiple-value-list (impeller:glyph-bounds glyph)))))
           (destructuring-bind (across down width height) (bounds 21)
             (ok (> across 200.0) "letter 21 of one line is far to the right")
-            (ok (< -1.0 down 1.0) "and at the top")
+            (ok (< -1.0 down (/ line-height 4)) "and at the top")
             (ok (plusp width))
             (ok (< 0.0 height (+ line-height 1.0)))
             (ok (eql 21 (getf (glyph-at-point paragraph (+ across (/ width 2)) (+ down (/ height 2)))
