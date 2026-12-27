@@ -200,7 +200,7 @@
                                                     (list (list 0 0 400 300 (list octet 7 9 255))))))
                            (unless (equal (list octet 7 9 255) (pixel pixels 299 399)) (incf wrong)))))
                      (state ()
-                       (sb-ext:gc :full t)
+                       (full-gc)
                        (list (msg device "currentAllocatedSize" :uint64) (process-footprint))))
                 (frames 100)
                 (let ((before (state)) (picture (* 400 300 4)))

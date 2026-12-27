@@ -5,8 +5,14 @@
 ;;; this file and cl-stack-sdl3; the headless tests run where SDL has no library.
 
 (eval-when (:compile-toplevel :load-toplevel :execute)
-  (sb-ext:add-package-local-nickname '#:sdl3 '#:cl-stack-sdl3)
-  (sb-ext:add-package-local-nickname '#:sdl '#:cl-stack-sdl3.ffi))
+  (flet ((nickname (nickname package)
+           (#+sbcl sb-ext:add-package-local-nickname
+            #+miser miser-ext:add-package-local-nickname
+            #+ccl ccl:add-package-local-nickname
+            #+(or ecl abcl) ext:add-package-local-nickname
+            nickname package)))
+    (nickname '#:sdl3 '#:cl-stack-sdl3)
+    (nickname '#:sdl '#:cl-stack-sdl3.ffi)))
 
 (defmacro deftest-gl (name &body body)
   "DEFTEST of a case that needs OpenGL ES or Vulkan, which macOS does not have."

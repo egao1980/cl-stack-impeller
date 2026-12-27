@@ -12,6 +12,13 @@
        (impeller:with-impeller-float-traps (call-with-pool (lambda () ,@body)))
        (skip "Metal: macOS only")))
 
+(defun full-gc ()
+  #+sbcl (sb-ext:gc :full t)
+  #+miser (miser-ext:gc :full t)
+  #+ccl (ccl:gc)
+  #+ecl (ext:gc t)
+  #+abcl (ext:gc))
+
 (defun native (name)
   (or (cffi:foreign-symbol-pointer name) (error "no foreign symbol ~A" name)))
 
