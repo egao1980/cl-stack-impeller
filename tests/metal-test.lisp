@@ -229,6 +229,7 @@
            (let ((held (loop repeat (msg layer "maximumDrawableCount" :uint64)
                              collect (msg (msg layer "nextDrawable" :pointer) "retain" :pointer))))
              (ok (notany #'cffi:null-pointer-p held) "every drawable of the layer is held")
+             (ok (cffi:null-pointer-p (msg layer "nextDrawable" :pointer)) "and the layer gives no other")
              (let ((start (get-internal-real-time)))
                (ok (eq nil (impeller:draw-display-list context layer display-list :width 32 :height 32))
                    "none is left: NIL")

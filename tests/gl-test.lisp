@@ -136,6 +136,26 @@
              "the GL framebuffer object is gone")
          (ok (= +gl-no-error+ (gl-error))))))))
 
+(deftest one-set-of-names-draws-on-opengl-es-too
+  (let ((boxes '((0 0 37 23 (255 255 255 255)) (3 2 10 5 (255 0 102 255)) (30 20 7 3 (0 51 204 255)))))
+    (call-with-gl-window
+     37 23
+     (lambda (window)
+       (declare (ignore window))
+       (impeller:with-impeller-context (context #'resolve)
+         (let ((framebuffer (impeller:make-framebuffer #'resolve 37 23)))
+           (with-boxes (display-list boxes)
+             (ok (eq t (impeller:draw-display-list context framebuffer display-list)))
+             (ok (equalp (picture-of 37 23 boxes) (impeller:read-framebuffer framebuffer))
+                 "a framebuffer: the picture Metal gives")
+             (ok (eq t (impeller:draw-display-list context 0 display-list :width 37 :height 23))
+                 "the window's framebuffer, by its name")
+             (impeller:destroy-framebuffer framebuffer)
+             (ok (signals (impeller:draw-display-list context framebuffer display-list)
+                          'impeller:impeller-framebuffer-destroyed)))
+           (ok (= +gl-no-error+ (gl-error)))))
+       (ok (null (live-framebuffers)) "nothing is left when the context is released")))))
+
 (deftest a-framebuffer-that-cannot-be-made-is-a-call-error
   (call-with-gl-window
    64 48

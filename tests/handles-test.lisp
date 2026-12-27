@@ -49,7 +49,7 @@
           "one reference was released, not two: the reference retained in the body keeps the context")
       ;; Only when the context is still there: a second release of a dead
       ;; context would be a use after free.
-      (when (null *released*)
+      (when (null (released 0))
         (ffi:impeller-typography-context-release kept))
       (ok (equal '(2) (released 1)) "and releasing that reference destroys it"))))
 

@@ -361,12 +361,17 @@ SETF and never bound: the callback is free to run on any thread.")
 
 (defun released (count)
   "The tags of the font mappings released, newest first, once COUNT are there. On macOS
-CoreText lets go of a font's data a moment after its owner died, on a thread of its own:
-wait for it, two seconds at most."
-  (if (zerop count)
-      (when (uiop:os-macosx-p) (sleep 0.3))
-      (loop repeat 200 until (>= (length *released*) count) do (sleep 0.01)))
-  *released*)
+CoreText keeps the data of the last font it was given after its owner died, until it is
+given another: give it one, whose own tag 0 is not told, up to 50 times."
+  (flet ((tags () (remove 0 *released*)))
+    (when (uiop:os-macosx-p)
+      (loop repeat (if (zerop count) 5 50)
+            until (<= 1 count (length (tags)))
+            do (impeller:with-impeller-handles
+                   ((typography :typography-context (ffi:impeller-typography-context-new)))
+                 (register-probe-font typography 0))
+               (sleep 0.01)))
+    (tags)))
 
 (defun font-candidates ()
   "Font files one of which every supported platform has."

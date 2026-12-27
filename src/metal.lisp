@@ -90,19 +90,35 @@ around each frame, or a thread without a pool keeps them. Elsewhere it is only B
 
 ;;; --- drawing on a drawable ---
 
+(defun drawable-size (layer)
+  "The drawableSize of LAYER, two values. A method that returns a CGSize gives it in two
+registers, of which a foreign call can take one: key-value coding gives it in memory."
+  (cffi:with-foreign-object (size :double 2)
+    (send (send layer "valueForKey:"
+                :pointer (send (objc-class "NSString") "stringWithUTF8String:"
+                               :string "drawableSize" :pointer)
+                :pointer)
+          "getValue:size:" :pointer size :uint64 16 :void)
+    (values (cffi:mem-aref size :double 0) (cffi:mem-aref size :double 1))))
+
 (defun prepare-layer (layer width height)
-  "Give the CAMetalLayer LAYER what Impeller needs; what it has already is left. A drawable
-must be a texture that can be copied from and to, and a layer that waited for one without a
-limit could hang the program."
+  "Give the CAMetalLayer LAYER what Impeller needs. A drawable must be a texture that can be
+copied from and to, and a layer that waited for one without a limit could hang the program.
+What the layer has already is not set again: setting makes it start with new drawables."
   (when (cffi:null-pointer-p (send layer "device" :pointer))
     (let ((device (new-metal-device)))
       (send layer "setDevice:" :pointer device :void)
       (send device "release" :void)))
-  (send layer "setPixelFormat:" :uint64 +metal-bgra8+ :void)
-  (send layer "setFramebufferOnly:" :uint8 0 :void)
-  (send layer "setAllowsNextDrawableTimeout:" :uint8 1 :void)
-  ;; A CGSize is two doubles, which arm64 passes as two double arguments.
-  (send layer "setDrawableSize:" :double (float width 1d0) :double (float height 1d0) :void))
+  (unless (= +metal-bgra8+ (send layer "pixelFormat" :uint64))
+    (send layer "setPixelFormat:" :uint64 +metal-bgra8+ :void))
+  (unless (zerop (send layer "framebufferOnly" :uint8))
+    (send layer "setFramebufferOnly:" :uint8 0 :void))
+  (when (zerop (send layer "allowsNextDrawableTimeout" :uint8))
+    (send layer "setAllowsNextDrawableTimeout:" :uint8 1 :void))
+  (unless (equal (list (float width 1d0) (float height 1d0))
+                 (multiple-value-list (drawable-size layer)))
+    ;; A CGSize is two doubles, which arm64 passes as two double arguments.
+    (send layer "setDrawableSize:" :double (float width 1d0) :double (float height 1d0) :void)))
 
 (defun draw-on-drawable (context drawable display-list present)
   "Draw DISPLAY-LIST with CONTEXT on DRAWABLE, and PRESENT it when true."
