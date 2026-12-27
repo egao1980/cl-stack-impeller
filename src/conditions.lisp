@@ -51,6 +51,17 @@
              (format stream "~A failed, or could not be had."
                      (impeller-call-error-function condition)))))
 
+(define-condition impeller-null-argument (impeller-error)
+  ((function :initarg :function :reader impeller-null-argument-function
+             :documentation "The C name of the function, such as \"ImpellerDisplayListBuilderSaveLayer\".")
+   (parameter :initarg :parameter :reader impeller-null-argument-parameter
+              :documentation "The C name of the parameter, such as \"bounds\"."))
+  (:documentation "NULL for a parameter that Impeller reads without a check. The function was not called.")
+  (:report (lambda (condition stream)
+             (format stream "~A needs its argument ~A: it was NULL."
+                     (impeller-null-argument-function condition)
+                     (impeller-null-argument-parameter condition)))))
+
 (define-condition impeller-framebuffer-destroyed (impeller-error)
   ((framebuffer :initarg :framebuffer :reader impeller-framebuffer-destroyed-framebuffer
                 :documentation "The framebuffer that was destroyed."))

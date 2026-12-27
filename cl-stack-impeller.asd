@@ -1,5 +1,5 @@
 (defsystem "cl-stack-impeller"
-  :version "1.4.0.1"
+  :version "1.4.0.2"
   :description "CFFI binding and native overlays for Impeller, Flutter's 2D renderer, through its standalone C interface"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -19,7 +19,8 @@
                (:file "version")
                (:file "handles")
                (:file "context")
-               (:file "framebuffer"))
+               (:file "framebuffer")
+               (:file "drawing"))
   :in-order-to
   ((test-op (test-op "cl-stack-impeller/tests")))
   ;; Overlays: lib/<os>-<arch>/ per platform, from the :native-library component.
@@ -41,7 +42,8 @@
 ;; The contract tests of slice UI1 (.team-solve/task.md). "cl-stack-impeller/generator"
 ;; is the binding generator that slice adds; cl-stack-sdl3 gives the tests their
 ;; window and their OpenGL ES context, and is a dependency of the tests only.
-(defsystem "cl-stack-impeller/tests"
+(defsystem "cl-stack-impeller/headless-tests"
+  :description "The tests that need the library but no window, GL driver or Vulkan: what CI runs"
   :depends-on ("cl-stack-impeller"
                "cl-stack-impeller/generator"
                "cl-stack-sdl3"
@@ -57,10 +59,21 @@
                (:file "bindings-test")
                (:file "handles-test")
                (:file "text-test")
-               (:file "gl-test")
+               (:file "drawing-test"))
+  :perform (test-op (o c)
+                    (unless (symbol-call :rove :run c)
+                      (error "tests failed for ~A" (component-name c)))))
+
+(defsystem "cl-stack-impeller/tests"
+  :description "All tests: the headless ones and those with a hidden window"
+  :depends-on ("cl-stack-impeller/headless-tests")
+  :pathname "tests"
+  :serial t
+  :components ((:file "gl-test")
                (:file "frame-test")
                (:file "teardown-test")
                (:file "review-test"))
   :perform (test-op (o c)
-                    (unless (symbol-call :rove :run c)
+                    (unless (symbol-call :rove :run '("cl-stack-impeller/headless-tests"
+                                                      "cl-stack-impeller/tests"))
                       (error "tests failed for ~A" (component-name c)))))

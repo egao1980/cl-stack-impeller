@@ -1,0 +1,35 @@
+# The tests that need no window, on Windows: the only platform with a library so
+# far. The GL, frame and Vulkan tests need a real driver: run `cl-repo test` on a
+# desktop for those.
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+env:
+  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+jobs:
+  headless:
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - name: Fetch and check the Impeller library
+        shell: pwsh
+        run: .\scripts\fetch-impeller.ps1
+      - uses: egao1980/cl-repository/.github/actions/setup-lisp@main
+      - uses: egao1980/cl-repository/.github/actions/ci@main
+        with:
+          phase: install
+      - uses: egao1980/cl-repository/.github/actions/ci@main
+        with:
+          phase: test
+          system: cl-stack-impeller/headless-tests
