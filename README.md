@@ -300,8 +300,8 @@ cl-repo.cmd test
 ```
 
 The GL, frame and Vulkan tests open a hidden SDL window, so they need a desktop
-session and a driver with an OpenGL ES profile and Vulkan. Only macOS, which has neither,
-skips them. `cl-stack-impeller/headless-tests` is the part without a window; the Metal tests
+session and a driver with an OpenGL ES profile. macOS, which has none, skips them; the
+Vulkan case also skips on a Linux without a Vulkan driver. `cl-stack-impeller/headless-tests` is the part without a window; the Metal tests
 are in it and skip elsewhere. The case that draws to the layer of a hidden SDL window on
 macOS runs only with `CL_STACK_UI_MAY_SHOW=1`. The handle tests read a font file of the
 platform.
@@ -316,7 +316,7 @@ On 2026-12-27, SBCL:
 |----------|---------------|-----|
 | Windows 11 x86-64 | NVIDIA GeForce RTX 3060 | everything but Metal |
 | macOS arm64 | Apple M4 | the headless tests, Metal included |
-| macOS arm64, hosted by GitHub | "Apple Paravirtual device" (a virtual GPU) | the same |
-| Linux x86-64 and arm64, hosted | none: nothing is drawn | the headless tests |
+| macOS arm64, hosted by GitHub | "Apple Paravirtual device" (a virtual GPU) | everything: the headless tests and the layer of a hidden SDL window |
+| Linux x86-64 and arm64, hosted, on X11 (EGL) and on Wayland | Mesa 25.2.8 llvmpipe, a software driver | everything but Metal and Vulkan |
 
-Not run yet: the window tests on Linux, and the layer of a real window on macOS.
+Not run: Linux on a hardware driver, Vulkan on Linux, a window that is shown.
